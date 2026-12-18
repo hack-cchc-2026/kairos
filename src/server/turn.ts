@@ -9,18 +9,32 @@ import { admit, complete, context, fail } from "./store";
 import { session } from "./access";
 
 async function parse(req: Request) {
+  const { limits } = profile;
+  const maxRequestMiB = limits.maxFiles * limits.maxFileMiB + 1;
   const size = Number(req.headers.get("content-length"));
-  if (!size || size > 16 * 1024 * 1024)
-    throw new Problem(413, "Máximo 16 MiB.");
+  if (
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > maxRequestMiB * 1024 * 1024
+  )
+    throw new Problem(413, "Máximo " + maxRequestMiB + " MiB.");
   const data = await req.formData();
-  const text = z.string().trim().min(1).max(8000).parse(data.get("text"));
+  const text = z
+    .string()
+    .trim()
+    .min(1)
+    .max(limits.maxMessageChars)
+    .parse(data.get("text"));
   const requestId = z.uuid().parse(data.get("requestId"));
-  const uploads = z.array(z.file()).max(3).parse(data.getAll("files"));
+  const uploads = z
+    .array(z.file())
+    .max(limits.maxFiles)
+    .parse(data.getAll("files"));
   const hash = createHash("sha256").update(JSON.stringify(text));
   const files = await Promise.all(
     uploads.map(async (file) => {
       const name = file.name.replace(/[\\/]/g, "_").slice(0, 180);
-      const pages = await extractPages(file);
+      const pages = await extractPages(file, limits);
       return { name, pages, id: crypto.randomUUID() };
     }),
   );
@@ -43,9 +57,12 @@ async function execute(
   trace: RunTrace,
 ) {
   const { message, artifact } = turn;
-  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90000)]);
+  const remaining = turn.run.deadline.getTime() - Date.now();
+  if (remaining <= 0) throw new Problem(408, "Se agotó el tiempo del turno.");
+  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(remaining)]);
   emit({ type: "started", messageId: message.id });
   const input = await context(message.conversationId);
+  signal.throwIfAborted();
   const result = await runTurn(
     { ...input, artifact, text: message.text },
     profile,
@@ -118,7 +135,11 @@ function stream(req: Request, turn: Turn, userId: string) {
 }
 export async function start(req: Request, id: string, userId: string) {
   const { files, ...input } = await parse(req);
-  const turn = await admit(id, { ...input, model: config().model }, files);
+  const turn = await admit(
+    id,
+    { ...input, model: config().model, timeoutMs: profile.limits.timeoutMs },
+    files,
+  );
   if (turn.duplicate)
     return Response.json({ runId: turn.run.id, status: turn.run.status });
   return stream(req, turn, userId);

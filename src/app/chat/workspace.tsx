@@ -3,6 +3,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { PaperclipIcon, ArrowUpIcon } from "lucide-react";
 import { client } from "@/lib/auth-client";
+import type { ComposerLimits } from "@/profile/limits";
 import type { Artifact, Thread, Update } from "@/shared/contracts";
 import {
   InputGroup,
@@ -85,10 +86,12 @@ function Navigation({
 }
 
 function Composer({
+  limits,
   disabled,
   submit,
 }: {
   disabled: boolean;
+  limits: ComposerLimits;
   submit: (data: FormData) => Promise<boolean>;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -117,7 +120,7 @@ function Composer({
           name="text"
           aria-label="Mensaje"
           placeholder="Escribí un mensaje"
-          maxLength={8000}
+          maxLength={limits.maxMessageChars}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -150,7 +153,7 @@ function Composer({
             <PaperclipIcon />
           </InputGroupButton>
           <span className="text-xs text-muted-foreground">
-            PDF o TXT · hasta 3 de 5 MiB
+            PDF o TXT · hasta {limits.maxFiles} de {limits.maxFileMiB} MiB
           </span>
           <InputGroupButton
             className="ml-auto"
@@ -253,10 +256,12 @@ const empty: Thread = {
   status: null,
 };
 export function Workspace({
+  limits,
   initial,
   id,
   demo,
 }: {
+  limits: ComposerLimits;
   initial: Thread | null;
   id: string | null;
   demo: boolean;
@@ -335,7 +340,7 @@ export function Workspace({
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
-          <Composer disabled={!!pending} submit={submit} />
+          <Composer limits={limits} disabled={!!pending} submit={submit} />
         </TabsContent>
         {thread.artifact && current && (
           <TabsContent value="draft" className="min-h-0">

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Developers can [set upload, document and execution limits per profile](README.md#configure-profile-limits). The chat reflects the configured message and attachment limits. Existing defaults are unchanged.
 - Developers can [enable PostHog traces](README.md#inspect-a-turn-in-posthog) to inspect model calls, tool latency and failures without capturing conversation content. [#6]
 - Long conversations now retain a bounded summary of older exchanges alongside the eight most recent completed turns. Open “Conversaciones → Memoria” to inspect the excerpts. Full message history remains available. [#4]
 - Each user can save, edit, disable or clear preferences shared across their chats. Sharing starts off. Apply the database migration with `npm run db:migrate` before running this version. [#4]

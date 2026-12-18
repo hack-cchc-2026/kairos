@@ -1,3 +1,4 @@
+import { profile } from "../src/profile/index";
 import { expect, test } from "@playwright/test";
 test("sign up, attach a file, review its source and edit a draft", async ({
   page,
@@ -34,6 +35,14 @@ test("sign up, attach a file, review its source and edit a draft", async ({
   await page.getByRole("button", { name: "Guardar memoria" }).click();
   await expect(enabled).toBeHidden();
   await page.keyboard.press("Escape");
+  const { maxMessageChars, maxFiles, maxFileMiB } = profile.limits;
+  await expect(page.getByLabel("Mensaje")).toHaveAttribute(
+    "maxlength",
+    String(maxMessageChars),
+  );
+  await expect(
+    page.getByText(`PDF o TXT · hasta ${maxFiles} de ${maxFileMiB} MiB`),
+  ).toBeVisible();
   await page.getByLabel("Mensaje").fill("Prepará un borrador");
   await page.locator("input[type=file]").setInputFiles({
     name: "nota.txt",

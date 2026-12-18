@@ -48,6 +48,37 @@ Register private endpoints with `signedIn` and add `owned` before accessing a co
 4. Keep the public shell, auth, persistence and messaging independent of the profile. The base tools read authorized pages, cite exact fragments and stage text drafts. The UI streams activity and visible text. The server checks quotes and commits the reply and draft together.
 5. Run the checks below. Set `AGENT_MODE=live`, `OPENAI_API_KEY` and a tool-capable `OPENAI_MODEL` on the server and restart to exercise the actual profile. An optional server-only `OPENAI_BASE_URL` selects a trusted compatible endpoint. Model calls can cost money and send messages, drafts and selected document text to the provider. The simulator does not execute profile instructions.
 
+## Configure profile limits
+
+Set only the overrides you need in the server-side [profile](src/profile/index.ts). For example, replace `limits: defineLimits()` with the following property, then rebuild or restart the app.
+
+```ts
+limits: defineLimits({
+  maxPdfPages: 80,
+  maxReadChars: 12_000,
+  maxToolCalls: 100,
+  maxModelCalls: 30,
+  timeoutMs: 180_000,
+}),
+```
+
+[defineLimits](src/profile/limits.ts) validates the profile when it loads. Use positive integers. Unknown keys and invalid values fail immediately. These settings apply to the deployed profile. The browser receives only the composer settings, and requests cannot override the server policy.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `maxFiles` | 3 | Attachments per turn |
+| `maxFileMiB` | 5 | Size of each upload in MiB |
+| `maxPdfPages` | 50 | Pages per PDF |
+| `maxFileChars` | 250,000 | Extracted characters per file |
+| `maxMessageChars` | 8,000 | User message length |
+| `maxReadChars` | 8,000 | Characters returned from one page per read |
+| `maxModelCalls` | 6 | Model invocations per turn |
+| `maxToolCalls` | 10 | Tool calls per turn, including reads, citations and draft edits |
+| `timeoutMs` | 90,000 | Milliseconds from admission to the saved deadline |
+| `maxOutputTokens` | 4,096 | Requested output token cap per model call |
+
+The multipart request cap is `maxFiles × maxFileMiB + 1` MiB, allowing 1 MiB for the message and form overhead. Deployment and provider limits still apply. The database and cancellation signal share one deadline. A page may require multiple reads. Raising a budget can increase cost and does not guarantee full document coverage.
+
 ## Inspect a turn in PostHog
 
 Set `POSTHOG_REGION` to `us` or `eu` and `POSTHOG_PROJECT_TOKEN` to that project's `phc_…` token in the server environment. Restart Next.js. Leaving either unset disables tracing. Send a synthetic message and open **AI observability → Traces** in the same project. Find `bob.turn` by the run ID from the event stream.
@@ -65,8 +96,8 @@ The server uses the run ID as the event identity with person profiles disabled. 
 
 ## Scope
 
-Intended for local development or a restricted demo. The app enables registration and has no email delivery, account recovery, public spending quotas, retention job or background worker. Restrict access before enabling a paid model. Use synthetic material. Files are limited to three per turn, 5 MiB each, 50 PDF pages and 250,000 extracted characters each. Only extracted text persists. No OCR, embeddings or vector service is required.
+Intended for local development or a restricted demo. The app enables registration and has no email delivery, account recovery, public spending quotas, retention job or background worker. Restrict access before enabling a paid model. Use synthetic material. By default, files are limited to three per turn, 5 MiB each, 50 PDF pages and 250,000 extracted characters each. Only extracted text persists. No OCR, embeddings or vector service is required.
 
-Live turns include up to eight prior completed exchanges, older excerpts, enabled preferences, the current draft and the available file index. Explicit model/tool budgets apply per turn. Requests time out after 90 seconds. Lost connections can leave an uncertain provider charge. Reload to check saved state before resubmitting. A retry with a new request ID is a new turn.
+Live turns include up to eight prior completed exchanges, older excerpts, enabled preferences, the current draft and the available file index. Explicit model/tool budgets apply per turn. The default turn timeout is 90 seconds. Lost connections can leave an uncertain provider charge. Reload to check saved state before resubmitting. A retry with a new request ID is a new turn.
 
 See [architecture decisions](DECISIONS.md).
