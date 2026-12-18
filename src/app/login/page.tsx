@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 export default function Login() {
   const router = useRouter();
   const [join, toggle] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const action = join ? "Crear cuenta" : "Iniciar sesión";
   async function submit(data: FormData) {
     const email = String(data.get("email")),
@@ -21,7 +21,12 @@ export default function Login() {
           password,
         })
       : await client.signIn.email({ email, password });
-    if (result.error) return setError(true);
+    if (result.error)
+      return setError(
+        result.error.status === 429
+          ? "Demasiados intentos. Esperá unos segundos y volvé a intentar."
+          : "Revisá tus datos y volvé a intentar.",
+      );
     router.replace("/chat");
   }
   return (
@@ -58,9 +63,7 @@ export default function Login() {
           </Field>
           {error && (
             <Alert variant="destructive">
-              <AlertDescription>
-                Revisá tus datos y volvé a intentar.
-              </AlertDescription>
+              <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <Button type="submit">{action}</Button>
@@ -69,7 +72,7 @@ export default function Login() {
             variant="link"
             onClick={() => {
               toggle(!join);
-              setError(false);
+              setError("");
             }}
           >
             {join ? "Ya tengo cuenta" : "Crear cuenta"}
