@@ -50,15 +50,15 @@ Register private endpoints with `signedIn` and add `owned` before accessing a co
 
 ## Configure profile limits
 
-Set only the overrides you need in the server-side [profile](src/profile/index.ts). For example, replace `limits: defineLimits()` with the following property, then rebuild or restart the app.
+Set only the overrides you need in the server-side [profile](src/profile/index.ts). The example below sets a three-minute timeout (180000 milliseconds). Replace `limits: defineLimits()` with the following property, then rebuild or restart the app.
 
 ```ts
 limits: defineLimits({
   maxPdfPages: 80,
-  maxReadChars: 12_000,
+  maxReadChars: 12000,
   maxToolCalls: 100,
   maxModelCalls: 30,
-  timeoutMs: 180_000,
+  timeoutMs: 180000,
 }),
 ```
 
@@ -69,13 +69,13 @@ limits: defineLimits({
 | `maxFiles` | 3 | Attachments per turn |
 | `maxFileMiB` | 5 | Size of each upload in MiB |
 | `maxPdfPages` | 50 | Pages per PDF |
-| `maxFileChars` | 250,000 | Extracted characters per file |
-| `maxMessageChars` | 8,000 | User message length |
-| `maxReadChars` | 8,000 | Characters returned from one page per read |
+| `maxFileChars` | 250000 | Extracted characters per file |
+| `maxMessageChars` | 8000 | User message length |
+| `maxReadChars` | 8000 | Characters returned from one page per read |
 | `maxModelCalls` | 6 | Model invocations per turn |
 | `maxToolCalls` | 10 | Tool calls per turn, including reads, citations and draft edits |
-| `timeoutMs` | 90,000 | Milliseconds from admission to the saved deadline |
-| `maxOutputTokens` | 4,096 | Requested output token cap per model call |
+| `timeoutMs` | 90000 | Milliseconds from admission to the saved deadline (90 seconds) |
+| `maxOutputTokens` | 4096 | Requested output token cap per model call |
 
 The multipart request cap is `maxFiles × maxFileMiB + 1` MiB, allowing 1 MiB for the message and form overhead. Deployment and provider limits still apply. The database and cancellation signal share one deadline. A page may require multiple reads. Raising a budget can increase cost and does not guarantee full document coverage.
 
