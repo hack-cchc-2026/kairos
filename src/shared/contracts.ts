@@ -29,8 +29,21 @@ export type Message = {
   sources: Source[];
 };
 export type Thread = {
+  summary: string;
   messages: Message[];
   artifact: Artifact | null;
   files: { name: string; messageId: string }[];
   status: string | null;
 };
+
+export const memorySettings = z
+  .strictObject({
+    enabled: z.boolean(),
+    notes: z
+      .string()
+      .trim()
+      .max(2000)
+      .refine((value) => !value.includes("\0")),
+  })
+  .refine((value) => !value.enabled || value.notes.length > 0);
+export type MemorySettings = z.infer<typeof memorySettings>;

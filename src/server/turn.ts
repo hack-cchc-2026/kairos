@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { RunTrace, publishTrace } from "./trace";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { profile } from "../profile";
@@ -33,7 +35,13 @@ function config() {
   return { mode: "live", model: process.env.OPENAI_MODEL };
 }
 type Turn = Extract<Awaited<ReturnType<typeof admit>>, { duplicate: false }>;
-async function execute(req: Request, turn: Turn, userId: string, emit: Emit) {
+async function execute(
+  req: Request,
+  turn: Turn,
+  userId: string,
+  emit: Emit,
+  trace: RunTrace,
+) {
   const { message, artifact } = turn;
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(90000)]);
   emit({ type: "started", messageId: message.id });
@@ -44,6 +52,7 @@ async function execute(req: Request, turn: Turn, userId: string, emit: Emit) {
     signal,
     emit,
     config().mode,
+    trace,
   );
   signal.throwIfAborted();
   if ((await session(req.headers)) !== userId)
@@ -62,6 +71,9 @@ async function execute(req: Request, turn: Turn, userId: string, emit: Emit) {
   emit({ type: "completed", messageId });
 }
 function stream(req: Request, turn: Turn, userId: string) {
+  const trace = new RunTrace(turn.run.id, turn.run.model);
+  let success = false;
+  after(() => publishTrace(trace, success));
   let seq = 0;
   const encoder = new TextEncoder();
   return new Response(
@@ -79,7 +91,8 @@ function stream(req: Request, turn: Turn, userId: string) {
           );
         };
         try {
-          await execute(req, turn, userId, emit);
+          await execute(req, turn, userId, emit, trace);
+          success = true;
         } catch (error) {
           await fail(turn.run.id);
           emit({

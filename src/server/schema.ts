@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   pgTable,
+  boolean,
   uuid,
   text,
   timestamp,
@@ -19,6 +20,13 @@ const base = () => ({
     .defaultNow()
     .notNull(),
 });
+export const accountMemory = pgTable("account_memory", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  enabled: boolean().notNull().default(false),
+  notes: text().notNull(),
+});
 export const conversations = pgTable(
   "conversations",
   {
@@ -26,6 +34,8 @@ export const conversations = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id),
+    summary: text().notNull().default(""),
+    summaryThrough: integer("summary_through").notNull().default(0),
     title: text().notNull().default("Nueva conversación"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()

@@ -1,3 +1,4 @@
+import { RunTrace } from "./trace";
 import type { AgentProfile } from "../profile";
 import type {
   Artifact,
@@ -8,6 +9,8 @@ import type {
   Message,
 } from "../shared/contracts";
 export type Input = {
+  summary?: string;
+  accountNotes?: string;
   text: string;
   history: Pick<Message, "role" | "text">[];
   files: DocumentText[];
@@ -54,8 +57,10 @@ export async function runTurn(
   signal: AbortSignal,
   emit: Emit,
   mode: string,
+  trace = new RunTrace(crypto.randomUUID(), process.env.OPENAI_MODEL ?? mode),
 ) {
-  if (mode === "demo") return demo(input, signal, emit);
+  if (mode === "demo")
+    return trace.step("demo", () => demo(input, signal, emit));
   const { invoke } = await import("./model");
-  return invoke(input, profile, signal, emit);
+  return invoke(input, profile, signal, emit, trace);
 }

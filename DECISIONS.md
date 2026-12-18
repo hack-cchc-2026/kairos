@@ -17,3 +17,9 @@ Deep Agents runs behind a server adapter. A static profile supplies instructions
 ## 004 · Delivery and drafts
 
 A POST streams events while the server stages text. The final transaction verifies the active run and expected draft version. One active run per conversation and a unique request ID prevent duplicate admission. A provider timeout can still have a cost. Files retain page text only, so downloads reproduce draft text rather than original page formatting.
+
+## 005 · Conversation summaries and opt-in account notes
+
+This extends decision 002. Keep PostgreSQL as the only durable history. At the start of a turn, compute the boundary of the most recent 16 completed messages. Fold earlier completed messages into a conversation-local extractive summary and advance its position together. Preserve the opening exchange and drop intermediate pairs when the summary reaches 4,000 characters. This bounds the additional context without paying for a separate summarizer. Excerpts can miss important details in the middle of a message.
+
+Only an authenticated user can write account preferences. Resolve the account from the session for edits and from the authorized conversation owner for model context. The model cannot promote text from chats or attachments into account notes. Opting out keeps the text stored and omits it from subsequent model inputs. Clearing and saving deletes the row. Historical replies and files remain independent of this setting.

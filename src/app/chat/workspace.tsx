@@ -22,14 +22,21 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { MemoryDialog } from "./memory-dialog";
 import { Messages, FileLabel } from "./thread";
-import { request, send } from "./network";
+import { api, checked, send } from "./network";
 
-function Navigation({ disabled }: { disabled: boolean }) {
+function Navigation({
+  disabled,
+  summary,
+}: {
+  disabled: boolean;
+  summary: string;
+}) {
   const router = useRouter();
   const [items, setItems] = useState<{ id: string; title: string }[]>([]);
   async function list(open: boolean) {
-    if (open) setItems(await (await request("")).json());
+    if (open) setItems(await (await checked(api.conversations.$get())).json());
   }
   async function out() {
     await client.signOut();
@@ -48,6 +55,7 @@ function Navigation({ disabled }: { disabled: boolean }) {
           <SheetHeader>
             <SheetTitle>Conversaciones</SheetTitle>
           </SheetHeader>
+          <MemoryDialog summary={summary} />
           {items.map((item) => (
             <Button
               key={item.id}
@@ -178,12 +186,14 @@ function Editor({
   }
   async function save() {
     try {
-      await request(
-        "/" + id + "/artifacts/" + draft.documentId + "/revisions",
-        JSON.stringify({
-          title: draft.title,
-          body: draft.body,
-          baseRevision: base.revision,
+      await checked(
+        api.conversations[":id"].artifacts[":documentId"].revisions.$post({
+          param: { id, documentId: draft.documentId },
+          json: {
+            title: draft.title,
+            body: draft.body,
+            baseRevision: base.revision,
+          },
         }),
       );
       await refresh();
@@ -235,7 +245,13 @@ function Editor({
     </div>
   );
 }
-const empty: Thread = { messages: [], files: [], artifact: null, status: null };
+const empty: Thread = {
+  summary: "",
+  messages: [],
+  files: [],
+  artifact: null,
+  status: null,
+};
 export function Workspace({
   initial,
   id,
@@ -252,8 +268,12 @@ export function Workspace({
   const [activity, setActivity] = useState("");
   const [error, setError] = useState("");
   const [dirty, lock] = useState(false);
-  async function refresh(target = current) {
-    setThread(await (await request("/" + target)).json());
+  async function refresh(target: string) {
+    setThread(
+      await (
+        await checked(api.conversations[":id"].$get({ param: { id: target } }))
+      ).json(),
+    );
   }
   function update(e: Update) {
     if (e.type === "delta") setReply((prev) => prev + e.text);
@@ -261,7 +281,7 @@ export function Workspace({
     if (e.type === "failed") setError(e.message);
   }
   async function create(): Promise<string> {
-    const { id } = await (await request("", "{}")).json();
+    const { id } = await (await checked(api.conversations.$post())).json();
     setCurrent(id);
     window.history.replaceState(null, "", "/chat?id=" + id);
     return id;
@@ -286,7 +306,7 @@ export function Workspace({
   }
   return (
     <main className="mx-auto flex h-dvh max-w-3xl flex-col gap-4 p-4">
-      <Navigation disabled={dirty || !!pending} />
+      <Navigation summary={thread.summary} disabled={dirty || !!pending} />
       {demo && (
         <p className="text-center text-sm text-muted-foreground">
           Modo de prueba · respuestas simuladas
@@ -324,7 +344,7 @@ export function Workspace({
               base={thread.artifact}
               id={current}
               lock={lock}
-              refresh={() => refresh()}
+              refresh={() => refresh(current)}
             />
           </TabsContent>
         )}

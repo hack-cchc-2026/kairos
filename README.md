@@ -26,6 +26,20 @@ With an existing PostgreSQL server, skip Compose and set `DATABASE_URL` in the g
 
 The default `AGENT_MODE=demo` runs a deterministic simulator. Attach a UTF-8 TXT or a PDF with a text layer and send “Prepará un borrador”. The simulator quotes the first page of the latest attachment, stages a draft, and appends later requests to it. Open the page reference, edit and save the draft, then reload. Each conversation has one active draft and a history of revisions in the database.
 
+## Memory
+
+Run `npm run db:migrate` when updating an existing installation. Each conversation keeps its history. Starting with the tenth successful exchange, older messages contribute excerpts to a rolling summary that stays in that conversation. The most recent eight completed exchanges stay verbatim. A summary may omit details. Open the original messages to check them.
+
+Open **Conversaciones → Memoria** to view the summary and enter preferences for your account. Turn on **Usar en todos mis chats** and choose **Guardar memoria**. Only enabled notes are sent to the live model in future turns. Disable and save to pause sharing. Choose **Borrar memoria** and save to delete the stored preferences. Earlier replies remain in their conversations. Demo mode stores preferences and builds summaries without sending either to a model.
+
+See the [glossary](GLOSSARY.md), [interface guide](DESIGN.md) and [changelog](CHANGELOG.md).
+
+## Application API
+
+Hono runs inside the Next.js Node.js process. The [application router](src/server/api.ts) handles conversations, turns, revisions and memory. The [chat client](src/app/chat/network.ts) infers its routes and JSON contracts from that router. Keep Better Auth on its dedicated Next.js route.
+
+Register private endpoints with `signedIn` and add `owned` before accessing a conversation. Use `jsonBody` with the shared Zod schema for JSON writes. Pass the original request through for multipart turns so the server can validate uploads and stream the reply. Run `npm test` for the router and client contracts.
+
 ## Specialize a new agent
 
 1. Branch from a passing scaffold. Write a failing test for one concrete request. Include the missing-data case. Use synthetic inputs.
@@ -33,6 +47,14 @@ The default `AGENT_MODE=demo` runs a deterministic simulator. Attach a UTF-8 TXT
 3. Add Zod schemas in [schemas.ts](src/profile/schemas.ts). Register only the tools needed in [tools.ts](src/profile/tools.ts). See [the provider integration test](tests/provider.test.ts) for a working example. The runtime injects the abort signal and validates input and output. Keep tools read-only or deterministic. Do not accept user or conversation IDs from model arguments.
 4. Keep the public shell, auth, persistence and messaging independent of the profile. The base tools read authorized pages, cite exact fragments and stage text drafts. The UI streams activity and visible text. The server checks quotes and commits the reply and draft together.
 5. Run the checks below. Set `AGENT_MODE=live`, `OPENAI_API_KEY` and a tool-capable `OPENAI_MODEL` on the server and restart to exercise the actual profile. An optional server-only `OPENAI_BASE_URL` selects a trusted compatible endpoint. Model calls can cost money and send messages, drafts and selected document text to the provider. The simulator does not execute profile instructions.
+
+## Inspect a turn in PostHog
+
+Set `POSTHOG_REGION` to `us` or `eu` and `POSTHOG_PROJECT_TOKEN` to that project's `phc_…` token in the server environment. Restart Next.js. Leaving either unset disables tracing. Send a synthetic message and open **AI observability → Traces** in the same project. Find `bob.turn` by the run ID from the event stream.
+
+Each new turn emits one trace. Demo emits a simulator span. Live mode adds a generation per model call and a span per allowed tool call. Inspect start times, latency, failures, tool names, model and available token counts. PostHog can estimate costs for recognized models. Trace delivery runs after the response, so a terminated process or a network failure can lose telemetry. Duplicate submissions reuse the original run.
+
+The server uses the run ID as the event identity with person profiles disabled. It sends no account or conversation IDs, prompts, file contents, tool arguments, replies, memory or exception text. Keep model and tool names free of user data. The server SDK enables privacy mode. No browser recorder is installed.
 
 ## Verify
 
@@ -45,6 +67,6 @@ The default `AGENT_MODE=demo` runs a deterministic simulator. Attach a UTF-8 TXT
 
 Intended for local development or a restricted demo. The app enables registration and has no email delivery, account recovery, public spending quotas, retention job or background worker. Restrict access before enabling a paid model. Use synthetic material. Files are limited to three per turn, 5 MiB each, 50 PDF pages and 250,000 extracted characters each. Only extracted text persists. No OCR, embeddings or vector service is required.
 
-Live turns include up to eight prior completed exchanges, the current draft and the available file index. Explicit model/tool budgets apply per turn. Requests time out after 90 seconds. Lost connections can leave an uncertain provider charge. Reload to check saved state before resubmitting. A retry with a new request ID is a new turn.
+Live turns include up to eight prior completed exchanges, older excerpts, enabled preferences, the current draft and the available file index. Explicit model/tool budgets apply per turn. Requests time out after 90 seconds. Lost connections can leave an uncertain provider charge. Reload to check saved state before resubmitting. A retry with a new request ID is a new turn.
 
 See [architecture decisions](DECISIONS.md).

@@ -1,9 +1,11 @@
 import { event, type Update } from "@/shared/contracts";
-export async function request(path: string, body?: FormData | string) {
-  const res = await fetch("/api/conversations" + path, {
-    method: body ? "POST" : "GET",
-    body,
-  });
+import { hc } from "hono/client";
+import type { api as router } from "@/server/api";
+
+export const api = hc<typeof router>("/").api;
+
+export async function checked<T extends Response>(request: Promise<T>) {
+  const res = await request;
   if (!res.ok) throw new Error((await res.json()).message);
   return res;
 }
@@ -12,7 +14,12 @@ export async function send(
   data: FormData,
   update: (event: Update) => void,
 ) {
-  const response = await request("/" + id + "/turns", data);
+  const response = await checked(
+    api.conversations[":id"].turns.$post(
+      { param: { id } },
+      { init: { body: data } },
+    ),
+  );
   if (!response.headers.get("content-type")?.startsWith("text/event-stream"))
     return;
   if (!response.body) throw new Error("Respuesta incompleta.");
