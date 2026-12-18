@@ -1,3 +1,4 @@
+import { profile } from "../src/profile/index";
 import { expect, test } from "@playwright/test";
 test("sign up, attach a file, review its source and edit a draft", async ({
   page,
@@ -13,6 +14,35 @@ test("sign up, attach a file, review its source and edit a draft", async ({
     .fill(crypto.randomUUID() + "@example.com");
   await page.getByLabel("Contraseña").fill(crypto.randomUUID());
   await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await page.getByRole("button", { name: "Conversaciones" }).click();
+  await page
+    .getByRole("button", { name: "Memoria", exact: true })
+    .click({ timeout: 3500 });
+  const enabled = page.getByRole("switch", { name: "Usar en todos mis chats" });
+  await expect(enabled).not.toBeChecked();
+  await page.getByLabel("Preferencias").fill("Usá unidades métricas");
+  await enabled.click();
+  await page.getByRole("button", { name: "Guardar memoria" }).click();
+  await expect(enabled).toBeHidden();
+  await page.reload();
+  await page.getByRole("button", { name: "Conversaciones" }).click();
+  await page.getByRole("button", { name: "Memoria", exact: true }).click();
+  await expect(enabled).toBeChecked();
+  await expect(page.getByLabel("Preferencias")).toHaveValue(
+    "Usá unidades métricas",
+  );
+  await page.getByRole("button", { name: "Borrar memoria" }).click();
+  await page.getByRole("button", { name: "Guardar memoria" }).click();
+  await expect(enabled).toBeHidden();
+  await page.keyboard.press("Escape");
+  const { maxMessageChars, maxFiles, maxFileMiB } = profile.limits;
+  await expect(page.getByLabel("Mensaje")).toHaveAttribute(
+    "maxlength",
+    String(maxMessageChars),
+  );
+  await expect(
+    page.getByText(`PDF o TXT · hasta ${maxFiles} de ${maxFileMiB} MiB`),
+  ).toBeVisible();
   await page.getByLabel("Mensaje").fill("Prepará un borrador");
   await page.locator("input[type=file]").setInputFiles({
     name: "nota.txt",

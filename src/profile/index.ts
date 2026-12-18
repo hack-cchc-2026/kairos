@@ -1,9 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { defineLimits, type AgentLimits } from "./limits";
 import { tools } from "./tools";
 import type { ToolSpec } from "./schemas";
 export { defineTool } from "./schemas";
-export type AgentProfile = { instructions: string; tools: ToolSpec[] };
+export type AgentProfile = {
+  instructions: string;
+  tools: ToolSpec[];
+  limits: AgentLimits;
+};
 const names = [
   "readPages",
   "createDraft",
@@ -19,4 +24,5 @@ export const profile: AgentProfile = {
     "utf8",
   ),
   tools,
+  limits: defineLimits(),
 };

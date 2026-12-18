@@ -19,7 +19,7 @@ it("matches only references on the right page in authorized material", () => {
 });
 it("rejects binary content disguised as text", async () => {
   await expect(
-    extractPages(new File([new Uint8Array([0, 255])], "x.txt")),
+    extractPages(new File([new Uint8Array([0, 255])], "x.txt"), profile.limits),
   ).rejects.toThrow();
 });
 it("supports a typed specialization without registering it globally", async () => {

@@ -15,6 +15,7 @@ import type {
   Draft,
 } from "../shared/contracts";
 import { Problem } from "./files";
+import { turnMemory } from "./memory-store";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const active = (id: string) =>
   and(eq(runs.conversationId, id), eq(runs.status, "running"));
@@ -58,6 +59,12 @@ export async function readThread(id: string): Promise<Thread> {
     .from(attachments)
     .where(eq(attachments.conversationId, id));
   return {
+    summary: (
+      await db
+        .select({ summary: conversations.summary })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+    )[0].summary,
     messages: rows,
     artifact: await latest(id),
     status: status?.state ?? null,
@@ -66,7 +73,11 @@ export async function readThread(id: string): Promise<Thread> {
 }
 export async function context(id: string) {
   const rows = await db
-    .select({ text: messages.text, role: messages.role })
+    .select({
+      text: messages.text,
+      role: messages.role,
+      position: messages.position,
+    })
     .from(messages)
     .innerJoin(runs, eq(messages.runId, runs.id))
     .where(and(eq(messages.conversationId, id), eq(runs.status, "completed")))
@@ -78,13 +89,17 @@ export async function context(id: string) {
     .from(attachments)
     .where(eq(attachments.conversationId, id))
     .orderBy(asc(attachments.createdAt));
-  return { history, files, artifact: await latest(id) };
+  const memory = await turnMemory(id, history[0]?.position);
+  return { history, files, ...memory };
 }
-export function admit(
-  id: string,
-  input: { requestId: string; inputHash: string; text: string; model: string },
-  files: DocumentText[],
-) {
+type TurnInput = {
+  requestId: string;
+  inputHash: string;
+  text: string;
+  model: string;
+  timeoutMs: number;
+};
+export function admit(id: string, input: TurnInput, files: DocumentText[]) {
   return db.transaction(async (tx) => {
     await lock(tx, id);
     await expire(id, tx);
@@ -105,16 +120,16 @@ export function admit(
 async function insertTurn(
   tx: Tx,
   id: string,
-  input: { requestId: string; inputHash: string; text: string; model: string },
+  input: TurnInput,
   files: DocumentText[],
 ) {
-  const { text, ...data } = input;
+  const { text, timeoutMs, ...data } = input;
   const [run] = await tx
     .insert(runs)
     .values({
       ...data,
       conversationId: id,
-      deadline: new Date(Date.now() + 90000),
+      deadline: new Date(Date.now() + timeoutMs),
     })
     .returning();
   const [last] = await tx
