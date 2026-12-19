@@ -1,4 +1,12 @@
-# bob-agent
+# Kairos
+
+Repositorio del equipo **Kairos** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
+
+**Track:** Agentes para el desarrollo del proyecto
+
+---
+
+## bob-agent
 
 A neutral TypeScript agent scaffold. The public page has only the name and an entry link. Better Auth handles email/password accounts. Each user has private conversations, files and versioned text drafts. The UI uses the neutral shadcn/ui preset.
 
