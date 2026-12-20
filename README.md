@@ -1,46 +1,266 @@
-# bob-platform
+# BOB by Kairos · Licitaciones públicas de construcción
 
-A TypeScript platform that hosts two agents on one engine. KAI works with the procurement unit of a municipality and prepares a tender. Bob works with the supplier and prepares the offer. Each account has a role, buyer (Comprador) or supplier (Proveedor), and the server assigns KAI to buyers and Bob to suppliers. The public page introduces Kai/Bob by KAIROS with a pixel art story. Visitors can sign in at any point. Better Auth handles email/password accounts. Each user has private conversations, files and versioned documents in Univer Docs. The UI uses the neutral shadcn/ui preset.
+**Equipo Kairos** · [Hack 2026 CChC](https://innovacion.cchc.cl/hack2026cchc) · 18 al 20 de diciembre de 2026 · Track 01 · **Agentes para el desarrollo del proyecto**
 
-## Run locally
+Una municipalidad necesita volver a licitar la limpieza de sus quebradas. ¿Qué cambió desde el último contrato? La pyme que estudia la propuesta se pregunta si tiene los equipos para cumplir y cuánto debe cobrar por cada viaje.
 
-Use Node 24 or 26, npm and PostgreSQL 17 or later. Start with an empty database. For Docker Compose, create a local configuration once from the repository root.
+**KAI ayuda al municipio a preparar y publicar la Licitación. Bob ayuda a la empresa a decidir si participa, calcular sus precios y presentar la Oferta.** Los dos agentes de inteligencia artificial trabajan sobre las mismas condiciones publicadas, por voz o por texto. Cada parte conserva sus propios documentos, cálculos y decisiones.
+
+[Ver el caso de Las Condes](#el-caso-de-las-condes) · [Probar sin instalar](#probar-sin-instalar) · [Ejecutar la demo](#ejecutar-la-demo) · [Explorar el código](#arquitectura) · [Ver fuentes](#evidencia-del-problema)
+
+**Estado del proyecto** · El prototipo permite completar el proceso hasta que el Comprador recibe la Oferta. La publicación y el envío ocurren dentro de la plataforma. La conexión con Mercado Público y la evaluación de ofertas recibidas son parte de la [siguiente etapa](#siguiente-etapa).
+
+## El desafío
+
+Al licitar un servicio por segunda vez, el municipio necesita saber qué puede reutilizar y qué debe corregir. Una fecha antigua, una cantidad distinta en dos anexos o una garantía mal descrita pueden obligar a revisar todo el expediente.
+
+En el municipio, Abastecimiento cruza documentos extensos, actualiza montos y coordina respuestas de distintas áreas. En la constructora, el equipo de propuestas interpreta esos requisitos, calcula cantidades de obra, cotiza materiales y prepara documentos sin saber si se adjudicará el trabajo. Una omisión puede dejar fuera una Oferta. Una cantidad mal calculada puede consumir el margen de la obra. Para una pyme, participar también significa quitar horas a otros proyectos.
+
+El desafío que elegimos es **detectar esas diferencias mientras todavía se pueden corregir** y dejar constancia de la evidencia que respalda cada decisión. Si el proceso debe repetirse, tanto el municipio como las empresas pierden trabajo y la comunidad espera más por el servicio.
+
+## Evidencia del problema
+
+| Qué se observó en Chile | Fuente y alcance |
+| --- | --- |
+| **1.912 de 6.282** licitaciones públicas de construcción quedaron desiertas, un **30,44 %**. | [Estudio de la Universidad de Talca recogido por La Tercera](https://www.latercera.com/pulso/noticia/el-30-de-las-licitaciones-publicas-en-el-sector-construccion-se-declararon-desiertas-entre-enero-y-julio-de-2023/NPNDRVXDOJHQZCGVM2T3X4U6JE/), enero a julio de 2023. |
+| La mediana de tiempo declarado fue de **55 horas por licitación**. El percentil 75 llegó a **240 horas**. | [Fiscalía Nacional Económica, 2020, tabla 10](https://www.fne.gob.cl/wp-content/uploads/2020/11/Informe-Final-EM05.pdf#page=169). La encuesta cubre el proceso de compra completo. |
+| Cerca del **20 %** de las licitaciones presentaba diferencias entre los datos registrados y los documentos adjuntos. | [Fiscalía Nacional Económica, resumen ejecutivo](https://www.fne.gob.cl/wp-content/uploads/2020/11/Informe-Final-EM05.pdf#page=15). |
+| En obras públicas, el **47,5 %** de los procesos de compra superó el plazo previsto. En municipios, la proporción fue de **41,8 %**. | [Diagnóstico publicado por CENIA en octubre de 2026][cenia]. Son dos grupos distintos. |
+| La evaluación y la adjudicación originaron el **62 %** de los litigios de compras públicas entre 2010 y 2024. | [CENIA][cenia]. El estudio abarca las compras públicas de todos los sectores. |
+
+[cenia]: https://cenia.cl/2026/10/09/cenia-se-adjudica-proyecto-fondef-para-apoyar-con-inteligencia-artificial-la-evaluacion-de-licitaciones-publicas-junto-al-serviu-metropolitano/
+
+### Qué encontramos en las municipalidades
+
+En el análisis del equipo sobre [datos abiertos de ChileCompra](https://datos-abiertos.chilecompra.cl/), **39.983** licitaciones públicas municipales publicadas en 2025 recibieron al menos una oferta. El **13,8 %** quedó desierta y el **2,9 %** fue revocada. Entre los **1.613** procesos del tramo LR, de mayor monto, ambas situaciones sumaron **24,7 %**.
+
+<details>
+<summary>Cómo se calculó y qué límites tiene la comparación</summary>
+
+El equipo agrupó los registros de las descargas mensuales por código de licitación para contar una sola vez cada proceso, aunque tuviera varias líneas u ofertas. Filtró el sector municipal y los tipos L1, LE, LP, LQ y LR. Usó los estados disponibles a mediados de abril de 2026. En el tramo LR, correspondiente a licitaciones desde 5.000 UTM, el 17,7 % quedó desierta y el 7,0 % fue revocada.
+
+La muestra municipal incluye todos los rubros y excluye los llamados sin oferentes. Los porcentajes son cálculos del equipo sobre esa muestra. El estudio de construcción tiene otro período y otro universo.
+
+</details>
+
+Estas cifras dimensionan el problema. Por sí solas no explican por qué quedó desierta una Licitación ni cuánto podría ahorrar la plataforma.
+
+## El caso de Las Condes
+
+La demostración recrea la **limpieza de quebradas de la comuna de Las Condes** a partir del proceso `2345-96-LR26`. El [expediente de prueba](src/tenders/demo-previous.ts), las [cotizaciones](tests/las-condes-prices.ts) y la [empresa](src/offers/demo-company.ts) usan datos sintéticos. Los montos del ejercicio no corresponden a una adjudicación real.
+
+### 1. El municipio prepara la Licitación con KAI
+
+1. **Reconstruir el caso.** KAI lee las Bases administrativas y técnicas, los Anexos y el acta de adjudicación anterior. Reúne en una Ficha las Partidas, cantidades, plazos y antecedentes. La persona puede volver a la página citada y corregir lo que se leyó.
+2. **Definir qué cambia.** KAI pregunta por las condiciones del nuevo llamado y distingue el monto estimado del contrato anterior, el adjudicado y el nuevo Presupuesto disponible. Registra lo que falta como un Pendiente con un responsable.
+3. **Preparar el expediente.** KAI ayuda a redactar Bases y Anexos, propone criterios de evaluación y contrasta precios anteriores. El equipo revisa el análisis de precios unitarios (APU), las fechas, las garantías, las multas y la pauta de evaluación.
+4. **Publicar.** En **Ficha → Revisión final**, el Comprador revisa las observaciones, puede descargar las Bases y Anexos en Word y confirma el monto. Solo entonces, si cumple los demás requisitos, puede elegir **Publicar Licitación**. Cambiar el monto exige confirmarlo de nuevo.
+
+### 2. La constructora prepara la Oferta con Bob
+
+1. **Decidir si participar.** El Proveedor elige la Licitación. Bob compara los requisitos con la Ficha de empresa, revisa la viabilidad legal, técnica y financiera e identifica antecedentes que faltan.
+2. **Calcular el costo.** Para la cubicación, Bob usa las cantidades publicadas y los rendimientos de la empresa. Por ejemplo, para transportar **3.200 m³** de residuos a **0,03 horas de camión por m³**, la empresa debe presupuestar **96 horas de camión**. El Proveedor revisa los supuestos y confirma sus precios.
+3. **Completar el formato exigido.** Bob prepara las secciones técnicas, los Anexos y los precios por Partida. Cada respuesta conserva el campo y el criterio que publicó el municipio.
+4. **Revisar antes de enviar.** Una revisión busca causas de inadmisibilidad desde la perspectiva de la comisión. Otra advierte riesgos de costo, margen y ejecución para la empresa. Ambas son privadas. Si cambia la Oferta, hay que repetirlas.
+5. **Enviar.** La persona revisa los hallazgos, reconoce los de admisibilidad y decide si envía. Reconocer una observación deja constancia de su lectura. El riesgo puede seguir vigente.
+
+### 3. El municipio recibe la Oferta
+
+En **Ofertas recibidas**, el Comprador ve la propuesta enviada con sus Anexos, respuestas técnicas, precios y total. La versión enviada queda fija. La [prueba de extremo a extremo](e2e/las-condes-journey.spec.ts) comprueba que llega al dueño de la misma Licitación que eligió el Proveedor.
+
+| Momento | Información que cruza entre las partes | Información que se mantiene privada |
+| --- | --- | --- |
+| Publicación | Ficha pública, Presupuesto disponible, Partidas, requisitos, criterios, Bases y Anexos publicados. | Documentos previos del municipio, presupuesto referencial interno, APU, observaciones y visaciones. |
+| Envío | La Oferta que la empresa decidió entregar. | Ficha interna de la empresa, análisis de viabilidad, desglose del APU, márgenes y revisiones. |
+
+### Transparencia y control humano
+
+KAI incluye [controles de Recompra](src/tenders/repurchase-controls.ts) y [reglas de revisión](src/tenders/norm.ts) sobre plazos, garantías, ponderaciones y contradicciones. Por ejemplo, una pauta que no suma 100 % exige corregir los pesos antes de publicar. Una referencia a una norma anterior requiere revisar qué versión aplica al nuevo llamado.
+
+Las observaciones orientan la revisión de requisitos específicos de la [Ley N.º 19.886](https://www.bcn.cl/leychile/navegar?idNorma=213004) y del [D.S. N.º 661 de 2024](https://www.bcn.cl/leychile/Navegar?idNorma=1209290). El equipo responsable verifica las fuentes, las excepciones y la normativa vigente. Algunos umbrales son provisionales. **El prototipo no certifica cumplimiento legal.** El objetivo es que las personas puedan justificar sus decisiones de acuerdo con las [buenas prácticas de ChileCompra](https://www.chilecompra.cl/buenas-practicas-en-compras-publicas/).
+
+## Impacto esperado
+
+En un piloto compararíamos expedientes de complejidad similar preparados con el proceso habitual y con KAI y Bob. Registraríamos el tiempo activo de las personas, los errores detectados y los que pasan a la siguiente etapa.
+
+| Para quién | Qué cambiaría | Cómo lo mediríamos |
+| --- | --- | --- |
+| Abastecimiento y equipos técnicos | Recuperar antecedentes y detectar contradicciones antes de publicar. | Horas hasta tener Bases revisadas, correcciones posteriores y consultas por ambigüedad. |
+| Constructoras y pymes | Decidir antes si conviene participar y evitar omisiones en la Oferta. | Horas por propuesta, campos obligatorios omitidos y ofertas inadmisibles por errores de forma. |
+| Empresas que ejecutan la obra | Revisar consumos, costos y márgenes antes de fijar precios. | Diferencias entre cantidades estimadas y ejecutadas y entre costo presupuestado y real. |
+| Estado y ciudadanía | Facilitar la competencia y reducir repeticiones que postergan servicios. | Oferentes admisibles por proceso, participación de pymes, llamados repetidos y días hasta la adjudicación. |
+
+Aún no hemos medido el ahorro en un piloto. Para evaluar si el tiempo recuperado mejora la participación, también compararíamos cuántas pymes llegan a presentar una Oferta admisible.
+
+## Siguiente etapa
+
+- **Validar con equipos reales.** Probar con municipalidades y constructoras, medir los resultados anteriores y ampliar los casos a otras categorías de obras y servicios.
+- **Consultar Mercado Público y otros sistemas del Estado.** Recuperar licitaciones, adjudicaciones y precios históricos con su fuente y fecha. Usar esos antecedentes para reconocer errores recurrentes y mejorar plantillas por categoría a medida que se acumulen casos validados.
+- **Apoyar la evaluación de ofertas recibidas.** KAI podría verificar admisibilidad y comparar las propuestas técnicas y económicas con los criterios y ponderaciones publicados. La recomendación de la oferta más conveniente para el Estado mostraría cada puntaje, su cálculo y la evidencia documental. La comisión revisaría el análisis y la autoridad competente decidiría la adjudicación.
+
+## Probar sin instalar
+
+Descarga los ejemplos de [KAI](examples/workspaces/Kai.html) y [Bob](examples/workspaces/Bob.html) con **Download raw file** en GitHub. Abre los archivos HTML en el navegador. Son recorridos interactivos independientes con datos de ejemplo. Al recargar se reinician. Para que una cuenta reciba lo que envía la otra, ejecuta la aplicación local.
+
+## Ejecutar la demo
+
+El **modo de prueba** (`AGENT_MODE=demo`) usa respuestas programadas y permite recorrer el flujo por texto sin claves de servicios externos. El **modo en vivo** (`AGENT_MODE=live`) ejecuta las instrucciones de los agentes con un modelo real. La voz y la lectura de escaneos requieren servicios adicionales.
+
+### Preparar el entorno local
+
+Necesitas Git, Node.js 24 o 26, npm y PostgreSQL. La configuración de Docker Compose usa PostgreSQL 17 en `127.0.0.1:55432`. Trabaja con una base vacía y datos de prueba.
 
 ```sh
+git clone https://github.com/hack-cchc-2026/kairos.git
+cd kairos
 npm ci
+```
+
+En una terminal compatible con `sh`, genera la configuración local una vez. El comando crea secretos para la base de datos y la firma de sesiones. Conserva cualquier `.env` existente.
+
+```sh
 test ! -e .env && node --input-type=module <<'JS'
-import {randomBytes} from "node:crypto"
-import {readFileSync,writeFileSync} from "node:fs"
-const password=randomBytes(24).toString("hex")
-const env=readFileSync(".env.example","utf8")
-  .replaceAll("replace_with_random_hex",password)
-  .replace("BETTER_AUTH_SECRET=", "BETTER_AUTH_SECRET="+randomBytes(32).toString("hex"))
-writeFileSync(".env",env,{flag:"wx",mode:0o600})
+import { randomBytes } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+const env = readFileSync(".env.example", "utf8")
+  .replaceAll("replace_with_random_hex", randomBytes(24).toString("hex"))
+  .replace("BETTER_AUTH_SECRET=", "BETTER_AUTH_SECRET=" + randomBytes(32).toString("hex"))
+writeFileSync(".env", env, { flag: "wx", mode: 0o600 })
 JS
+```
+
+Si ya tienes PostgreSQL local, ajusta `DATABASE_URL` en `.env` y omite la línea de Docker. Ejecuta las migraciones también después de actualizar la aplicación.
+
+```sh
 docker compose up -d --wait db
 npm run db:migrate
 npm run dev
 ```
 
-With an existing PostgreSQL server, skip Compose and set `DATABASE_URL` in the generated file before migrating. Open [localhost:3000](http://localhost:3000). Use the exact origin in `BETTER_AUTH_URL` for registration and turn requests. Registration opens only when that origin is `localhost`, `127.0.0.1` or `[::1]`, so the local demo, `npm run smoke` and `npm run e2e` keep creating accounts. On the public page, choose **Crear cuenta** in the sign-in card and a **Tipo de cuenta**. Use a new test account. The role cannot change after registration. Run `npm run db:migrate` after updating: existing accounts become buyers. Never commit credentials, real user content or production files.
+Abre [localhost:3000](http://localhost:3000) en dos perfiles distintos del navegador. La dirección debe coincidir con `BETTER_AUTH_URL`. Elige **Crear cuenta** y registra una cuenta de **Comprador** y otra de **Proveedor** con correos de prueba distintos. Cada cuenta conserva su rol. Al iniciar sesión verás **Mis licitaciones**.
 
-After login, **Mis licitaciones** opens even when the account has no projects. Buyers open the left menu and choose **Nueva licitación**. Suppliers can prepare an offer under **Disponibles para postular** or choose **Licitaciones** in the same menu to filter the catalog. Open **Actividad** in the left plan to see saved changes. **Progreso** only appears during a reply.
+<a name="hosted-demo-accounts"></a>
 
-For a supplier-only local demo, `npm run db:seed` publishes an example Licitación owned by a synthetic buyer and `npm run db:seed:company -- <email>` loads the example Ficha de empresa, a synthetic builder, into a supplier account. Open **Licitaciones**, choose the tender with **Preparar oferta** and wait for Bob’s assessment.
+El [registro local](src/server/sign-up.ts) solo se habilita en `localhost`, `127.0.0.1` o `[::1]`. En una demo alojada, el operador [habilita las cuentas por separado](docs/adr/0090-hosted-demo-has-two-operator-provisioned-accounts.md) y la portada solo ofrece **Iniciar sesión**. Mantén los accesos, las claves de servicios y los archivos reales fuera del repositorio.
 
-To exercise delivery on the example tender, send «Prepara todas las partidas. 0,02 horas de camión por m2; 0,03 horas de camión por m3; 1 hora de camión por un». In **Oferta**, complete and save the deadline, acceptance of the bases and safety plan. Confirm prices and choose **Pedir ambas revisiones**. A negative answer on the bases produces an admissibility finding in demo mode. Read both private reports, acknowledge admissibility findings and choose **Enviar oferta**. Only the buyer who owns that tender can read the submission under **Ofertas recibidas**. Run `npm run e2e -- e2e/delivery.spec.ts` for a local two-account example.
+### Recorrido corto con una Licitación publicada
 
-The default `AGENT_MODE=demo` runs a deterministic simulator that prefixes its replies with the agent's name. Attach a UTF-8 TXT or a PDF with a text layer and send “Prepará un borrador”. The simulator quotes the first page of the latest attachment, stages a draft, and appends later requests to it. Open the page reference, then select **Borrador**. Edit the document in Univer Docs. When you pause, the workspace saves a version automatically. Reload once the chat is available again to check the saved version. Each conversation has one active draft and a history of revisions in the database.
+En otra terminal, desde la raíz del proyecto, reemplaza los dos correos de ejemplo por los de las cuentas que acabas de crear. El segundo comando carga una empresa de ejemplo y reemplaza la Ficha del Proveedor indicado.
 
-With a buyer account, KAI's simulator also rebuilds a Ficha. Run `npx tsx scripts/previous-tender-pdfs.ts /tmp/previous-tender-pdfs` to write the four synthetic PDFs of the demo case outside the repository. Send three of them with “Recompra de la licitación 2345-96-LR26.”, send the fourth in a second message, then open **Ficha**. The simulator registers the need with `registerNeed` and calls `reconstructTender` as the history-analyst with the data it reads from each labelled statement of the PDFs. That labelled reconstruction is separate from the guided Recompra. To open the editable interview, send “Prepara una versión editable de la limpieza de quebradas 121-4-LR25”. Attach documents that state that code and answer the first question. Open **Ficha** to edit passages and stretch lengths, compare the originals, and save or reject proposals. The editor turns extracted text into passages and reads rows such as `Tramo B | 450 m`. It does not reproduce the PDF layout and keeps other tables as editable text. It approves no legal content and publishes nothing. A person checks the law, timing, evidence and wording before adopting a change.
+```sh
+npm run db:seed -- comprador@example.test
+npm run db:seed:company -- proveedor@example.test
+```
 
-Open **Ficha → Revisión final** to review the saved Bases and Anexos and edit the new Presupuesto disponible. Use **Guardar monto** to save an edit. Select the checkbox and choose **Confirmar monto**. A change to the ceiling requires confirmation again. **Publicar Licitación** is a separate action on this platform. See [the K5 regression](docs/adr/0038-final-budget-confirmation.md).
+1. Guarda el identificador que imprime el primer comando. La Licitación se llama **Servicio de limpieza de quebradas (demo de entrega)**. Sin el correo, el comando crea un caso distinto cuyo dueño es un Comprador sintético.
+2. En la cuenta de Proveedor, abre **Cuenta → Licitaciones**. Si el caso no aparece, borra el filtro **Región** y pulsa **Filtrar**. Busca el identificador y elige **Preparar oferta**.
+3. Lee la recomendación de Bob. Copia el mensaje completo, incluidos los separadores.
 
-### Compare previous offers
+   `Prepara todas las partidas. 0,02 horas de camión por m2; 0,03 horas de camión por m3; 1 hora de camión por un.`
+4. En **Oferta**, completa el plazo de inicio y la aceptación de las Bases. Pulsa **Guardar anexos**. Escribe un plan de seguridad y pulsa **Guardar oferta técnica**. Al **Confirmar precios**, el ejemplo muestra un total de **130.910.000 CLP**.
+5. Elige **Pedir ambas revisiones**. En este ejemplo, responder «No» a **Acepta las bases** permite ver una alerta de admisibilidad. Antes de enviar, corrige los datos y solicita las revisiones nuevamente si editaste la Oferta.
+6. Lee y reconoce los hallazgos de admisibilidad vigentes. Pulsa **Enviar oferta**. En la cuenta de Comprador, abre **Cuenta → Ofertas recibidas** y comprueba los precios y Anexos.
 
-KAI compares the supply prices of a Recompra against the offers of the previous process. In a new buyer chat, register the Recompra first, for example with «Recompra de la licitación 123-1-LR25.». Then attach a UTF-8 `apu.txt` and the offers, up to three files per turn, and send «Revisa los precios de la mano de obra».
+La [carga de ejemplo](scripts/seed-demo.ts) reutiliza el mismo identificador para el mismo Comprador. Si vuelves a elegir el mismo caso con esa cuenta, se abre la Oferta existente. Para practicar otro envío usa otra publicación o una cuenta de Proveedor de prueba distinta.
 
-`apu.txt` names the process, the authorized bidder and filename pairs, and the supplies to price. Filenames must be unique.
+### Recorrido completo desde cuatro PDF
+
+Con el servidor en ejecución y la base local aislada, abre otra terminal. Playwright crea cuentas temporales, carga los PDF, revisa las condiciones de publicación, descarga el Word y comprueba la entrega entre ambas sesiones.
+
+```sh
+npx playwright install chromium
+npm run e2e -- e2e/las-condes-journey.spec.ts --workers=1
+```
+
+Agrega `--headed` al último comando para ver el recorrido. La prueba termina cuando el Comprador ve la Oferta del Proveedor en la Licitación que acaba de publicar. El [guion completo](e2e/las-condes-journey.spec.ts) incluye los mensajes, precios, cláusulas y decisiones de este caso.
+
+<details>
+<summary>Probar la reconstrucción manualmente con los mismos archivos</summary>
+
+En la raíz del proyecto, genera los documentos en una carpeta temporal. El primer comando de Node imprime la ruta de la carpeta con los cuatro PDF. El segundo guarda ahí las dos cotizaciones y el plan de precios.
+
+```sh
+caso="$(mktemp -d)"
+node --import tsx scripts/previous-tender-pdfs.ts "$caso"
+node --import tsx --input-type=module - "$caso" <<'JS'
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { lasCondesPriceUploads } from "./tests/las-condes-prices.ts"
+for (const { name, buffer } of lasCondesPriceUploads()) {
+  writeFileSync(join(process.argv[2], name), buffer, { flag: "wx" })
+}
+JS
+```
+
+1. Con la sesión de Comprador iniciada, abre [una conversación vacía](http://localhost:3000/chat?new=1). Es el acceso que usa la prueba. En una cuenta nueva, **Crear nueva licitación** está deshabilitado en el menú de la demo.
+2. Adjunta las Bases administrativas, las Bases técnicas y los Anexos. Envía «Recompra de la licitación 2345-96-LR26.».
+3. Adjunta el acta en un segundo mensaje con «Te adjunto el acta de adjudicación.». Abre **Ficha** y revisa las cuatro Partidas.
+4. Contrasta las cifras con el expediente de prueba. Envía «Confirmo los montos: estimado $500.000.000, adjudicado $234.892.700 y unitarios $2.301.000.». Pide «Termina las Bases y los Anexos.».
+5. Adjunta `apu.txt`, `oferta-A.txt` y `oferta-B.txt` con «Revisa los precios de las Partidas.». Confirma cada precio por separado. Por ejemplo, escribe `APU precio camion 120000`. Para seguir hasta la publicación usa las decisiones del [guion de Las Condes](e2e/las-condes-journey.spec.ts).
+6. Para una nueva Recompra, abre **Cuenta → Nueva licitación → Crear a partir de existente**. Selecciona el caso registrado para iniciar la entrevista sobre 2027. KAI reutiliza las páginas de tu cuenta sin volver a procesar los PDF.
+
+</details>
+
+## Arquitectura
+
+Los dos agentes comparten el motor de conversación. El servidor elige el perfil según la sesión y valida qué herramientas puede usar cada participante. La persona puede escribir, hablar, consultar las fuentes y editar documentos con historial de versiones.
+
+| Componente | Responsabilidad | Dónde verlo |
+| --- | --- | --- |
+| Next.js, React y Univer Docs | Inicio de sesión, plan de trabajo, conversación, documentos y edición. | [Interfaz](DESIGN.md) · [Espacio de trabajo](src/app/chat/workspace.tsx) |
+| Better Auth, Hono y Zod | Identidad, permisos, validación y entrega progresiva de las respuestas. | [Autenticación](src/auth.ts) · [API](src/server/api.ts) · [Cliente](src/app/chat/network.ts) |
+| Motor de agentes | Carga perfiles, limita llamadas, delega tareas y valida citas. | [Motor](src/server/agent.ts) · [Perfiles](src/profile/index.ts) · [Roles](src/shared/agents.ts) |
+| Reglas del proceso | Verifican los requisitos de publicación y el formato de la Oferta independientemente del modelo. | [Licitación](src/tenders/rules.ts) · [Oferta](src/offers/rules.ts) |
+| PostgreSQL y Drizzle | Guardan conversaciones, páginas, revisiones y entregas. Los esquemas `public`, `kai` y `bob` separan los datos compartidos de los de cada rol. | [Esquema](src/server/schema.ts) · [Migraciones](drizzle/) · [Reglas de escritura](docs/adr/0018-tender-and-offer-parts-and-publishing-rules.md) |
+
+<a name="agents-and-subagents"></a>
+
+### Quién hace cada tarea
+
+- [KAI](src/profile/kai/instructions.md) coordina cuatro especialidades. `history-analyst` reconstruye antecedentes, `budget-estimator` prepara costos y cronograma, `bases-writer` redacta y `consistency-reviewer` registra hallazgos.
+- [Bob](src/profile/bob/instructions.md) organiza el trabajo legal, financiero y técnico con `legal-analyst`, `financial-analyst` y `technical-analyst`. `buyer-advocate` y `bidder-advocate` realizan las dos revisiones privadas de la empresa.
+
+Solo KAI y Bob conversan con la persona. Cada subagente recibe una tarea acotada, tiene [permisos de escritura explícitos](src/shared/writers.ts) y devuelve su resultado al agente que lo convocó. El servidor verifica las citas contra el texto de la página autorizada. El servidor obtiene la identidad de la sesión y limita los permisos por rol. Las instrucciones que aparecen en un archivo no conceden permisos.
+
+En el espacio de trabajo, **Actividad** muestra cambios guardados y **Progreso** aparece durante una respuesta. El editor guarda versiones del Borrador. Desde **Cuenta → Memoria** puedes activar o borrar notas para futuras conversaciones. Desde el décimo intercambio, el agente recibe un resumen de los mensajes antiguos y los últimos ocho intercambios completos de esa conversación. Para validar un detalle, vuelve al mensaje o a la página original.
+
+## Configuración y operación
+
+Consulta las variables en [`.env.example`](.env.example). Activa solo los servicios que necesites y reinicia el servidor tras cambiar la configuración. Las claves se configuran en el servidor. Para probar, usa datos sintéticos y una base de datos local aislada.
+
+<a name="live-mode-and-spending-cap"></a>
+
+### Modo en vivo y costos
+
+Configura `AGENT_MODE=live`, `OPENAI_API_KEY`, un `OPENAI_MODEL` compatible con herramientas y los precios por millón de tokens en `OPENAI_INPUT_USD_PER_MTOK` y `OPENAI_OUTPUT_USD_PER_MTOK`. El servidor rechaza turnos si falta la configuración necesaria. `OPENAI_BASE_URL` permite usar un proveedor compatible de confianza. El perfil de [Astra](docs/adr/0096-astra-uses-responses-with-medium-reasoning.md) usa Responses con `store: false`.
+
+El proveedor recibe los mensajes, borradores y fragmentos seleccionados para el turno. `SPEND_CAP_USD` limita el gasto estimado compartido por la base, con un valor inicial de 100 USD. Se comprueba antes de cada llamada. Las llamadas en curso pueden superar el saldo restante y los precios reales pueden variar. Si se interrumpe la conexión, recarga la conversación antes de repetir una solicitud. Una nueva solicitud puede generar otro cobro.
+
+<a name="configure-speech"></a>
+
+### Voz y texto en la misma conversación
+
+Elige **Hablar con KAI** o **Hablar con Bob** y autoriza el micrófono. La ruta `/voz` abre una conversación con el micrófono apagado. La voz necesita un navegador con Web Locks y HTTPS fuera del entorno local. Al ocultar la pestaña o elegir **Terminar**, se cierra la llamada. Una solicitud ya enviada sigue en curso.
+
+- **Transcripción y lectura.** Configura `ELEVENLABS_API_KEY` y deja vacíos ambos identificadores de agente. Scribe Realtime pausa la escucha mientras el agente trabaja y durante la reproducción.
+- **Conversación con Realtime Mini.** Configura además `ELEVENLABS_KAI_REALTIME_AGENT_ID` para [KAI](agent_configs/kai.json) y `ELEVENLABS_REALTIME_AGENT_ID` para [Bob](agent_configs/bob.json). Deben ser agentes privados distintos. Puedes interrumpir, consultar el avance o dejar otra instrucción en espera mientras se completa la anterior.
+
+El chat conserva las solicitudes de trabajo y las respuestas. En el modo conversacional, ElevenLabs procesa audio, etiquetas de actividad y un extracto de la respuesta que puede incluir texto de documentos. La voz tiene un costo separado, incluso en modo de prueba. Consulta el [diseño de la llamada](docs/adr/0178-voice-during-a-turn.md) y verifica los perfiles configurados con `node --test tests/voice-profile.mjs`.
+
+<a name="compare-previous-offers"></a>
+
+### Comparar precios anteriores
+
+Tras registrar una Recompra, carga `apu.txt` junto con las ofertas autorizadas. El [ejemplo de Las Condes](tests/las-condes-prices.ts) genera el plan, las recetas por Partida y dos ofertas. Cada archivo de precios contiene un objeto JSON por página. El comparador requiere ese formato estructurado.
+
+KAI contrasta familia, especificación, unidad, alcance y condiciones de cada Insumo. Si no hay un antecedente comparable, el modo en vivo puede consultar un catálogo público HTTPS configurado con `KAI_PRICE_CATALOG_URL`. Cada registro contiene esos cinco campos, `amount` en pesos y `url` de respaldo. La aplicación descarga el catálogo y compara localmente. Si falta respaldo, deja el precio pendiente. Consulta las [reglas para comparar precios](docs/adr/0039-buyer-price-evidence.md).
+
+<details>
+<summary>Ejemplo mínimo de una oferta anterior</summary>
+
+Registra la Recompra del proceso `123-1-LR25`. Adjunta los siguientes dos archivos y envía «Revisa los precios de la mano de obra».
+
+**`apu.txt`**
 
 ```json
 {
@@ -59,7 +279,7 @@ KAI compares the supply prices of a Recompra against the offers of the previous 
 }
 ```
 
-Each offer is one JSON object per page. A TXT is a single page, and a PDF page must hold only the object. Free-form quotations are not parsed. This `A.txt` quotes the supply above:
+**`A.txt`**
 
 ```json
 {
@@ -79,192 +299,80 @@ Each offer is one JSON object per page. A TXT is a single page, and a PDF page m
 }
 ```
 
-Send `APU precio jornal 42000` to confirm a price, or change the number to correct it. Use integer pesos without separators. For an APU, add recipes for existing Partidas and link each supply through `use.itemId`. A supplied rate is consumption per Partida unit. Without one, the estimator looks for historical usage on a comparable row. To compare against the budget, list under `budgetScope` the Partidas the available amount covers, or leave it out when the coverage is unknown. [ADR 0039](docs/adr/0039-buyer-price-evidence.md) records the matching rules.
+Envía `APU precio jornal 42000` para confirmar el monto. Para corregirlo, cambia el valor en pesos enteros sin separadores. Para calcular un APU, vincula cada Insumo con su Partida mediante `use.itemId` e indica el consumo por unidad. Usa `budgetScope` solo cuando conozcas qué Partidas cubre el presupuesto.
 
-In live mode, the optional server-only `KAI_PRICE_CATALOG_URL` points to an HTTPS JSON array of public prices. Each entry has the five comparison fields of `A.txt`, an `amount` in CLP and a public `url`. KAI downloads it only when no previous offer matches a supply. The request carries no data from the draft. KAI matches locally, dates the lookup in Chile and leaves unsupported prices pending. Demo mode uses two simulated fence references instead.
+</details>
 
-## Hosted demo accounts
+<a name="private-originals"></a>
 
-Any other origin closes registration, a missing one included, and the login page offers only **Iniciar sesión** ([ADR 0090](docs/adr/0090-hosted-demo-has-two-operator-provisioned-accounts.md)). An operator creates the demo's only two accounts, `kai@demo.example.com` as the buyer who works with KAI and `bob@demo.example.com` as the supplier who works with Bob. Run the script with the deployment's `DATABASE_URL` and `BETTER_AUTH_URL` after migrating:
+### Archivos y originales privados
 
-```sh
-(set -o noclobber; umask 077; node --import tsx scripts/provision-demo-accounts.ts > "$HOME/bob-demo-accounts.json")
-```
+La demo lee TXT en UTF-8 y PDF con capa de texto. Por defecto conserva el texto extraído y usa [búsqueda en español con PostgreSQL](docs/adr/0017-attachment-pages-searched-in-postgresql.md). Para escaneos con KAI en modo en vivo, configura `REDUCTO_API_KEY` y `REDUCTO_USD_PER_PAGE`. Los PDF que requieren reconocimiento óptico pueden enviarse al proveedor y generar cargos.
 
-The script writes both accounts in one transaction and prints a generated password for each once, as JSON. It refuses to print to a terminal, and `noclobber` keeps a rerun from truncating an existing file. Keep the file outside the repository and share each password privately. If either address already exists, the script stops without changes: it never resets a password or changes a role.
+Para conservar los originales nuevos, configura `OBJECT_STORAGE_PROVIDER=s3`, `BUCKET`, `ENDPOINT` con HTTPS, `REGION`, `ACCESS_KEY_ID` y `SECRET_ACCESS_KEY` en un almacenamiento privado. Una configuración incompleta impide la carga. Si el archivo se cargó antes de activar el almacenamiento, solo podrás consultar su texto.
 
-### Rehearse delivery with both accounts
+Abre el PDF desde **Antecedentes** en KAI o **Mi oferta** en Bob. En una Licitación reutilizada, el nombre del PDF abre el original y otra entrada abre la copia editable. Para volver a procesar el archivo, regresa a la conversación de origen. El [visor privado](docs/adr/0115-view-original-pdfs.md) y el [acceso desde una copia](docs/adr/0184-pdf-source-for-reused-tenders.md) comprueban los permisos. Si el navegador no muestra el PDF, usa **Descargar original**. Volver a procesar un documento puede generar otro cobro.
 
-Use separate browser profiles. To receive an offer for a tender just published in KAI, select **that exact ID** in Bob’s Licitaciones and clear the region filter if needed. To rehearse independently of drafting, run `npm run db:seed -- kai@demo.example.com` with the provisioned buyer on the demo database. Select the printed ID marked **demo de entrega**. Repeating the command returns the same tender. It never transfers a previous publication. The older supplier-only example belongs to another buyer.
+<a name="diagnose-a-failed-scan"></a>
 
-Make sure the supplier has a Ficha de empresa. Use the synthetic company only on a fresh demo account. An existing Oferta reopens for that supplier and tender, including after submission. Reserve a separate publication for each new live send.
+<details>
+<summary>Diagnosticar una carga o un escaneo fallido</summary>
 
-Before presenting, check the active Railway deployment against the reviewed main commit. Follow [the manual release procedure](docs/adr/0035-production-on-railway.md). A merge alone does not deploy. On an isolated local demo, run `npm run e2e -- e2e/las-condes-journey.spec.ts --workers=1` to check the full route from four PDFs to the buyer’s receipt. This uses the simulator. A live rehearsal costs money and needs a separate budget.
+Busca en el chat el código entre corchetes. Un turno puede fallar después de iniciar la transmisión con HTTP 200. Contrasta `code` y `runId` con `runs.error_code` o con el registro del turno.
 
-In **Revisión final**, download the saved Bases and Anexos as Word. In **Oferta**, complete each experience start date, supply the representative’s own RUT and read the declarations. Save changes before confirming prices. Request both reviews again after any edit. Only the supplier can acknowledge findings and send. Check the same submission under **Ofertas recibidas**.
-
-## Talk to KAI or Bob
-
-Open an existing conversation to work with its files and history. Choose **Hablar con KAI** as a buyer or **Hablar con Bob** as a supplier. The `/voz` shortcut opens a new conversation with the microphone off and requires sign-in.
-
-One click starts the call. Allow microphone access if your browser asks. Choose **Cancelar** to stop connecting.
-
-Voice requires Web Locks to prevent two chats from listening at once. Hiding the tab ends the call. If another visible window is listening, end that call before starting a new one. Typed turns pause listening.
-
-With Realtime Mini, you can interrupt, ask «¿Cómo vas?» during a long task or add another instruction. The voice agent can explain the latest activity in its own words. Common greetings and brief progress questions stay in the call. Other requests wait in order until the preceding answer reaches the chat. Ending the call discards unsent instructions. The agent can take the same actions as when you type. Text and attachments waiting in the composer stay unsent. Choose **Terminar** to stop listening and playback. Ending voice does not undo a request already sent.
-
-After switching accounts in another tab, reopen the chat before starting voice or sending the first message. If a tab has lost access to its conversation, choose **Abrir un chat nuevo** to start separately. A stale bookmark returns to **Mis licitaciones**.
-
-The chat stores each work request and the complete reply. ElevenLabs processes microphone audio, activity labels and a short extract of the saved answer. Mini decides how to explain the result in one or two sentences. That reply may contain excerpts from your documents. If playback fails, read the reply in chat before repeating a request.
-
-### Configure speech
-
-Run `npm run db:migrate` before starting the updated server. Migration 0015 records the first speech request for each saved reply. Each saved reply can supply one voice response. See [ADR 0178](docs/adr/0178-voice-during-a-turn.md).
-
-Set `ELEVENLABS_API_KEY` on the server with permission to sign private conversations. Configure `ELEVENLABS_REALTIME_AGENT_ID` for Bob and `ELEVENLABS_KAI_REALTIME_AGENT_ID` for KAI using distinct private agents. Match the [Bob](agent_configs/bob.json) and [KAI](agent_configs/kai.json) profiles. Check them with `node --test tests/voice-profile.mjs` using those environment variables.
-
-Leaving both IDs empty keeps Scribe Realtime and speech synthesis. This mode mutes the microphone during work and playback and requires access to both voices. Older clients also use this mode. Use HTTPS outside local development. Review speech retention and set a provider budget before rollout. ElevenLabs charges for speech separately from the chat model, including in demo mode.
-
-See [ADR 0107](docs/adr/0107-one-conversation-for-speech-and-text.md) for how both input methods share a turn.
-
-## Memory
-
-Run `npm run db:migrate` when updating an existing installation. Each conversation keeps its history. Starting with the tenth successful exchange, older messages contribute excerpts to a rolling summary that stays in that conversation. The most recent eight completed exchanges stay verbatim. A summary may omit details. Open the original messages to check them.
-
-Open **Conversaciones → Memoria** to view the summary and enter preferences for your account. Turn on **Usar en todos mis chats** and choose **Guardar memoria**. Only enabled notes are sent to the live model in future turns. Disable and save to pause sharing. Choose **Borrar memoria** and save to delete the stored preferences. Earlier replies remain in their conversations. Demo mode stores preferences and builds summaries without sending either to a model.
-
-See the [glossary](GLOSSARY.md), [interface guide](DESIGN.md) and [changelog](CHANGELOG.md).
-
-## Application API
-
-Hono runs inside the Next.js Node.js process. The [application router](src/server/api.ts) handles conversations, turns, revisions and memory. The [chat client](src/app/chat/network.ts) infers its routes and JSON contracts from that router. Keep Better Auth on its dedicated Next.js route.
-
-Register private endpoints with `signedIn` and add `owned` before accessing a conversation. Use `jsonBody` with the shared Zod schema for JSON writes. Pass the original request through for multipart turns so the server can validate uploads and stream the reply. Run `npm test` for the router and client contracts.
-
-## Agents and subagents
-
-[src/shared/agents.ts](src/shared/agents.ts) maps each role to its agent and lists the fixed subagent names. Each agent has a profile folder, [kai](src/profile/kai/) and [bob](src/profile/bob/), with its instructions, tools, subagents and limits. The registry in [src/profile/index.ts](src/profile/index.ts) validates every profile when the server starts.
-
-KAI and Bob are the only ones that talk to the person. Both can read pages (`readPages`), search them (`searchPages`) and cite exact fragments (`cite`). They can also create a conversation document with `createDocument` or update the current version with `reviseDocument`. When a profile declares subagents, the agent also gets a `delegate` tool that accepts only those names. A subagent spec looks like this:
-
-```ts
-subagents: [
-  {
-    name: "history-analyst",
-    description: "Rebuilds the previous tender from its PDFs",
-    instructions: "…",
-    tools: ["readPages", "searchPages", "cite", recordFindings],
-    limits: defineSubagentLimits({ maxModelCalls: 8, maxToolCalls: 20 }),
-  },
-],
-```
-
-A subagent lists engine tools by name and its own tools as `defineTool` values. The server offers it only that list and fails the turn if it calls anything else, including `delegate`. Its final message goes back to the agent as the tool result and never to the person. Each tool receives `{ signal, caller, conversation, files }`. `caller` holds the agent and the subagent, or `null` when the agent calls it directly. `conversation` holds the conversation and its owner from the session, and `files` the turn's attachment pages. Use the caller for write permissions. Never accept user, conversation or subagent IDs from model arguments.
-
-KAI's subagents share three tools from [src/profile/kai/tender.ts](src/profile/kai/tender.ts). KAI calls `registerNeed`, which creates the one draft Licitación of the conversation. `readTender` reads that draft, and `writeTender` replaces one part through the tender store, which refuses a part outside the caller's write scope and fails the turn. A subagent lists them like any own tool: `tools: ["readPages", readTender, writeTender]`. See [the subagent tests](tests/subagents.test.ts) for a working example. [ADR 0016](docs/adr/0016-subagents-run-behind-a-server-delegate-tool.md) records the design.
-
-Keep the public shell, auth, persistence and messaging independent of the profiles. The UI streams activity and visible text. The server checks quotes and commits the reply and draft together.
-
-## Live mode and spending cap
-
-Set `AGENT_MODE=live`, `OPENAI_API_KEY`, a tool-capable `OPENAI_MODEL`, and its prices in USD per million tokens in `OPENAI_INPUT_USD_PER_MTOK` and `OPENAI_OUTPUT_USD_PER_MTOK`. Restart the server. Live mode refuses turns while any of these is missing. An optional server-only `OPENAI_BASE_URL` selects a trusted compatible endpoint. Both agents use the same model.
-
-For `OPENAI_MODEL=gpt-6.3-astra`, KAI, Bob and their subagents use Responses with medium reasoning and `store: false` ([ADR 0096](docs/adr/0096-astra-uses-responses-with-medium-reasoning.md)). Set both token rates from [OpenAI pricing](https://developers.openai.com/api/docs/pricing). The estimate uses one input and one output rate, so cache and long-context pricing can differ from the estimate.
-
-`SPEND_CAP_USD` caps the total cost of all live turns in the database. It defaults to 100. Each run stores its tokens and cost, including failed runs. The server refuses a new turn once the cap is spent and checks the remaining budget before every model call, so the last call can exceed the cap by its own cost. Concurrent turns can also overshoot by the cost of their calls in flight. Model calls send messages, drafts and selected document text to the provider. The simulator does not execute profile instructions.
-
-## Configure profile limits
-
-Set only the overrides you need in each agent's profile, such as [KAI's](src/profile/kai/index.ts). The example below sets a three-minute timeout (180000 milliseconds). Edit the `limits` property, then rebuild or restart the app.
-
-```ts
-limits: defineLimits({
-  maxPdfPages: 80,
-  maxReadChars: 12000,
-  maxToolCalls: 100,
-  maxModelCalls: 30,
-  timeoutMs: 180000,
-}),
-```
-
-[defineLimits](src/profile/limits.ts) validates the profile when it loads. Use positive integers. Unknown keys and invalid values fail immediately. These settings apply to the deployed profile. The browser receives only the composer settings, and requests cannot override the server policy.
-
-| Setting           | Default | KAI and Bob | Scope                                                                                         |
-| ----------------- | ------: | ----------: | --------------------------------------------------------------------------------------------- |
-| `maxFiles`        |       3 |           3 | Attachments per turn                                                                          |
-| `maxFileMiB`      |       5 |          20 | Size of each upload in MiB                                                                    |
-| `maxPdfPages`     |      50 |         200 | Pages per PDF                                                                                 |
-| `maxFileChars`    |  250000 |     1000000 | Extracted characters per file                                                                 |
-| `maxMessageChars` |    8000 |        8000 | User message length                                                                           |
-| `maxReadChars`    |    8000 |        8000 | Characters returned from one page per read                                                    |
-| `maxModelCalls`   |       6 |          12 | The agent's model invocations per turn                                                        |
-| `maxToolCalls`    |      10 |          24 | The agent's tool calls per turn, including searches, reads, citations, drafts and delegations |
-| `timeoutMs`       |   90000 |      240000 | Milliseconds from admission to the saved deadline                                             |
-| `maxOutputTokens` |    4096 |        4096 | Requested output token cap per model call, subagents included                                 |
-
-Each subagent has its own `maxModelCalls` and `maxToolCalls` per turn, set with `defineSubagentLimits`. Both default to 6 and 10. A subagent shares the turn deadline and the spending cap.
-
-The multipart request cap is `maxFiles × maxFileMiB + 1` MiB, allowing 1 MiB for the message and form overhead. Deployment and provider limits still apply. The database and cancellation signal share one deadline. A page may require multiple reads. Raising a budget can increase cost and does not guarantee full document coverage.
-
-## Private originals
-
-Run `npm run db:migrate` before deploying, even for text-only installations. Migration 0014 adds a nullable digest. Leave `OBJECT_STORAGE_PROVIDER` empty to retain only extracted text. To keep new PDFs and TXT files, set it to `s3` and supply `BUCKET`, `ENDPOINT` (HTTPS), `REGION`, `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` as server-side references to a private bucket. Incomplete configuration blocks uploads. Keep read and write access limited to this app.
-
-Buyers can open a retained PDF in **Antecedentes** and suppliers can open their own PDFs in **Mi oferta**. A citation links to the cited page. Use **Abrir en una pestaña nueva** or **Descargar original** if the browser cannot embed a PDF. The inline route, `GET /api/conversations/:id/originals/:attachmentId/view`, checks the same ownership and digest as the download and accepts only PDFs. See [ADR 0115](docs/adr/0115-view-original-pdfs.md).
-
-When a buyer reuses a tender in KAI, select the PDF name in **Antecedentes** to open the retained original. The editable copy has its own entry. To process the file again, return to the source conversation. See [ADR 0184](docs/adr/0184-pdf-source-for-reused-tenders.md).
-
-Use **Descargar original** in the message or choose **Volver a procesar** and send a new message. API clients can GET `/api/conversations/:id/originals/:attachmentId` or pass one `originalId` instead of `files` in a multipart turn. Both operations require ownership of that conversation. Reprocessing creates fresh evidence and can incur another OCR charge. A failed scan leaves archived files available without adding partial pages. Older text-only attachments have no download. Manually copied objects are never associated by filename.
-
-There is no automatic retention or cleanup. A failed batch write or database transaction may leave unreferenced objects. Include the bucket in backup and retention planning. Test with a dedicated bucket and a local demo server using the same variables in both shells. Run `npm run e2e -- e2e/originals.spec.ts --workers=1`.
-
-## Diagnose a failed scan
-
-Look for the bracketed code in chat. An HTTP 200 can carry a failed stream event. Check its `code` and `runId` against `runs.error_code` or the PostHog trace and turn log (`error_code`). A request rejected before admission has no run and returns JSON. The server discards provider error bodies.
-
-| Code | What to check |
+| Código | Qué revisar |
 | --- | --- |
-| `OCR_CONFIG`, `OCR_BUDGET` | Live mode, Reducto key and page price, then the remaining spending cap. |
-| `OCR_UPLOAD_HTTP_<status>`, `OCR_PARSE_HTTP_<status>` | HTTP status from the upload or parse endpoint. For 429 check rate limits before starting another turn. |
-| `OCR_UPLOAD_NETWORK`, `OCR_PARSE_NETWORK` | Connectivity to the indicated endpoint. |
-| `OCR_UPLOAD_RESPONSE`, `OCR_PARSE_RESPONSE` | JSON and expected response fields for the indicated stage. |
-| `OCR_PAGE_COUNT`, `OCR_PAGE_INDEX`, `OCR_PAGE_EMPTY` | Page count, out-of-range page or a page with no readable text. |
-| `OCR_TABLE`, `OCR_TEXT` | Table structure or extracted text validation. |
-| `OCR_TIMEOUT`, `OCR_CANCELLED` | Turn deadline or cancellation. |
-| `OCR_SAVE`, `ORIGINAL_SAVE` | Turn state and database write for pages or archived file records. |
-| `ORIGINAL_CONFIG`, `ORIGINAL_WRITE`, `ORIGINAL_READ`, `ORIGINAL_INTEGRITY` | Bucket settings, write access, read access and size, or mismatched file digest. |
+| `OCR_CONFIG`, `OCR_BUDGET` | Modo en vivo, clave del proveedor, precio por página y saldo. |
+| `OCR_UPLOAD_HTTP_<status>`, `OCR_PARSE_HTTP_<status>` | Estado HTTP del proveedor. Si es 429, verifica los límites antes de volver a intentar. |
+| `OCR_UPLOAD_NETWORK`, `OCR_PARSE_NETWORK` | Conectividad del servidor con el proveedor. |
+| `OCR_UPLOAD_RESPONSE`, `OCR_PARSE_RESPONSE` | Estructura de la respuesta. |
+| `OCR_PAGE_COUNT`, `OCR_PAGE_INDEX`, `OCR_PAGE_EMPTY` | Cantidad, numeración y contenido legible de las páginas. |
+| `OCR_TABLE`, `OCR_TEXT` | Estructura de la tabla o validación del texto extraído. |
+| `OCR_TIMEOUT`, `OCR_CANCELLED` | Plazo del turno o cancelación. |
+| `OCR_SAVE`, `ORIGINAL_SAVE` | Estado del turno y escritura en la base. |
+| `ORIGINAL_CONFIG`, `ORIGINAL_WRITE`, `ORIGINAL_READ`, `ORIGINAL_INTEGRITY` | Configuración, permisos e integridad del archivo guardado. |
 
-## Inspect a turn in PostHog
+Usa un almacenamiento exclusivo de prueba para `npm run e2e -- e2e/originals.spec.ts --workers=1`. Los objetos sin referencia tras un fallo requieren una política de limpieza y respaldo.
 
-Set `POSTHOG_REGION` to `us` or `eu` and `POSTHOG_PROJECT_TOKEN` to that project's `phc_…` token in the server environment. Restart Next.js. Leaving either unset disables both logs and traces. Send a synthetic message and open **AI observability → Traces** in the same project. Find `kai.turn` or `bob.turn` by the run ID from the event stream.
+</details>
 
-Each new turn emits one trace. Demo emits a simulator span. Live mode adds a generation per model call and a span per allowed tool call. A delegation is a span named after the subagent, and the subagent's generations and tool spans nest under it. Every event carries an `actor` property: `kai`, `bob` or the subagent name. Inspect start times, latency, failures, tool names, model and available token counts. PostHog can estimate costs for recognized models. Trace delivery runs after the response, so a terminated process or a network failure can lose telemetry. Duplicate submissions reuse the original run.
+<a name="configure-profile-limits"></a>
 
-The server uses the run ID as the event identity with person profiles disabled. It sends no account or conversation IDs, prompts, file contents, tool arguments, replies, memory or exception text. Keep model and tool names free of user data. The server SDK enables privacy mode. No browser recorder is installed.
+### Límites de ejecución
 
-### Server logs
+Los perfiles de [KAI](src/profile/kai/index.ts) y [Bob](src/profile/bob/index.ts) se validan [al iniciar](src/profile/limits.ts). Cada subagente tiene sus propios límites de llamadas y comparte el plazo del turno y el presupuesto.
 
-In **Logs**, filter by service `bob-platform`. The server sends [structured logs](https://posthog.com/docs/logs/best-practices) with the package version and Node environment. The SDK batches delivery, so allow a few seconds for records to appear.
+| Límite | Valor por agente |
+| --- | --- |
+| Adjuntos por turno | 3 archivos de hasta 20 MiB cada uno |
+| Documento | Hasta 200 páginas por PDF y 1.000.000 de caracteres extraídos por archivo |
+| Mensaje y lectura | 8.000 caracteres por mensaje y hasta 8.000 por lectura de página |
+| Llamadas del agente principal | Hasta 12 al modelo y 24 a herramientas por turno |
+| Duración y salida | 4 minutos por turno y hasta 4.096 tokens de salida solicitados por llamada |
 
-- Search for `agent_turn` and filter `run_id` by the run ID from the event stream. Compare `actor`, `duration_ms` and `success` with the AI trace. A failed turn has level ERROR even if the stream started with HTTP 200.
-- Search for `http_request` for other Hono responses, including rejected requests and duplicate submissions. Filter by `http.request.method`, `http.route` (for example, `/api/conversations/:id`) or `http.response.status_code`. The level is WARN for 4xx, ERROR for 5xx and INFO otherwise. Better Auth has a separate router.
+<a name="inspect-a-turn-in-posthog"></a>
+<a name="server-logs"></a>
 
-Logs omit raw URLs, headers and bodies. The server does not attach user or session IDs. See [ADR 0045](docs/adr/0045-posthog-server-logs.md).
+### Observabilidad y diagnóstico
 
-## Verify
+Configura `POSTHOG_REGION` con `us` o `eu` y `POSTHOG_PROJECT_TOKEN` para habilitar trazas y registros del servidor. Si falta uno, ambos quedan desactivados. Busca `kai.turn` o `bob.turn` en **AI observability → Traces** por identificador de ejecución. En **Logs**, filtra el servicio `bob-platform` por `agent_turn` y `run_id`. Las demás solicitudes de Hono se registran como `http_request`.
 
-- `npm run check` runs strict types, lint, Vitest and the production build. `npm run coverage` reports V8 coverage for unit and adapter tests.
-- `npm run evals` reports the behavior and regression evals of the 39 KAI and Bob cycles without a database or model. `npm run evals:postgres` adds the PostgreSQL tier.
-- `npm run smoke` expects a running app in demo mode and an isolated database. It creates buyer and supplier accounts, checks that each talks with its agent and keeps its role, verifies authorization, retries a duplicate request and rejects a stale draft.
-- `npm run live` expects a running app in live mode. For each role it uploads a generated 150-page PDF and requires the agent to cite the page of one clause. It prints each run ID to find the trace in PostHog. Without a paid key, run `npm run fake-openai` and start the app with `OPENAI_BASE_URL=http://127.0.0.1:55473/v1`.
-- `npm run live:cases` checks KAI and Bob against the configured model, so each run is paid. Start the app in live mode on its own database and run `BETTER_AUTH_URL=http://localhost:3411 npm run live:cases`. Bob's evaluation also needs the id of a published Licitación, the demo Ficha de empresa and the app's `DATABASE_URL` on a loopback host: add `LIVE_TENDER_ID=<id> LIVE_SEED_COMPANY=1`. That case follows the supplier's journey in two turns: Bob evaluates the three areas and recommends, then prepares the Oferta when asked. `LIVE_REDUCTO=1` adds the scanned page for a server with `REDUCTO_API_KEY`. A failure is a model limitation to record, not a reason to loosen an assertion. See [tests/live-cases.mjs](tests/live-cases.mjs).
-- `npx playwright install chromium` then `npm run e2e` runs browser tests against the same demo. To use installed Chrome set `BROWSER_CHANNEL=chrome`. Tests create temporary users and conversations in your test database.
-- `npm run db:generate` produces reviewable SQL after a schema change. Better Auth tables were generated with the matching auth CLI. Keep the auth schema, adapter and migrations in sync.
+La [telemetría](src/server/trace.ts) permite revisar tiempos, herramientas, delegaciones, éxito y consumo disponible. Excluye mensajes, archivos, respuestas y datos de cuenta. Puede perderse si se interrumpe el proceso. La base de datos conserva el registro de costos.
 
-## Scope
+## Verificación
 
-Intended for local development or a restricted demo. Registration is open only on a loopback origin. The app has no email delivery, account recovery, per-account spending quotas, retention job or background worker. Restrict access before enabling a paid model. Use synthetic material. Both agents accept three files per turn, 20 MiB each, 200 PDF pages and 1,000,000 extracted characters each. By default only extracted text persists. Operators can enable [private originals](#private-originals). Pages are searched with PostgreSQL full-text search in Spanish ([ADR 0017](docs/adr/0017-attachment-pages-searched-in-postgresql.md)). No OCR, embeddings or vector service is required.
+| Comando | Qué comprueba |
+| --- | --- |
+| `npm run check` | Tipos, ESLint, pruebas unitarias y compilación de producción. |
+| `npm run test:postgres` | Reglas de persistencia y aislamiento. Requiere permiso para crear y eliminar una base temporal en un servidor local. |
+| `npm run smoke` | Sesiones, roles, reintentos y versiones con la aplicación en modo de prueba. |
+| `npm run e2e -- e2e/delivery.spec.ts --workers=1` | Revisión de la Oferta y recepción por el Comprador con Playwright. |
+| `npm run e2e -- e2e/las-condes-journey.spec.ts --workers=1` | Proceso completo con documentos y dos cuentas. |
+| `npm run evals` y `npm run evals:postgres` | Casos de regresión sin modelo y casos con persistencia, respectivamente. |
+| `npm run coverage` | Cobertura de pruebas con V8. |
 
-Live turns include up to eight prior completed exchanges, older excerpts, enabled preferences, the current draft and the available file index. A subagent receives only its task and the file index. Bob’s two advocates receive a fixed task without the index and read only their own review material. Explicit model/tool budgets apply per turn. The turn timeout is four minutes for both agents. Lost connections can leave an uncertain provider charge. Reload to check saved state before resubmitting. A retry with a new request ID is a new turn.
+Las pruebas de navegador necesitan la aplicación en ejecución y crean datos. Usa una base aislada. Los comandos `npm run live` y `npm run live:cases` ejercitan un proveedor configurado y pueden generar cobros. Revisa [los casos en vivo](tests/live-cases.mjs) antes de ejecutarlos. Una prueba con el simulador acredita el recorrido de la aplicación. La calidad del modelo requiere una evaluación aparte.
 
-See [architecture decisions](docs/adr/).
+La plataforma está preparada para desarrollo local y demostraciones con acceso restringido. Antes de ampliar el acceso hay que definir recuperación de cuentas, cuotas por persona, retención y borrado de archivos y operación de los servicios externos.
+
+[Glosario](GLOSSARY.md) · [Decisiones de arquitectura](docs/adr/index.md) · [Interfaz](DESIGN.md) · [Historial de cambios](CHANGELOG.md)

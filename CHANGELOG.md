@@ -4,6 +4,8 @@
 
 ### Added
 
+- Hack 2026 CChC reviewers can now follow the Las Condes case in Spanish, see both sign-in layouts and run a two-account demo with synthetic documents. [Hack #1](https://github.com/hack-cchc-2026/kairos/issues/1)
+
 - Buyers can choose «Nueva licitación» → «Crear a partir de existente» and pick the registered quebradas tender (2345-96-LR26). KAI opens a new conversation with every document already loaded for that tender, without uploading or scanning anything again, and starts its guided 2027 quebradas interview. «Crear nueva licitación» is shown closed in this demo. Only documents from the buyer's own conversations are used. See [ADR 0181](docs/adr/0181-start-a-tender-from-a-registered-one.md). [#156]
 - Buyers can start a new KAI chat by asking to reuse an earlier tender by code or subject. When one case matches, KAI opens editable copies by page, including the bases and numbered annexes it recognizes. Originals and prior decisions stay in the source chat. See [ADR 0177](docs/adr/0177-recover-prior-case-materials.md). [#14]
 
