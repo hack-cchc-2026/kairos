@@ -127,6 +127,20 @@
       "when": 1797761179304,
       "tag": "0020_source_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797765049929,
+      "tag": "0021_working_copies",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797765581816,
+      "tag": "0022_publication_sections",
+      "breakpoints": true
     }
   ]
 }

@@ -37,6 +37,78 @@ const fromAnalyst = (request: ModelRequest) =>
 const toolResults = (request: ModelRequest) =>
   request.messages.filter((message) => message.role === "tool").length;
 
+it("keeps the cited objective on a change of duration after reusing a tender", async () => {
+  const [chat] = await db
+    .insert(conversations)
+    .values({ userId: buyer.id })
+    .returning();
+  const input = {
+    conversationId: chat.id,
+    ownerId: buyer.id,
+    files: (await readPreviousTender()).map((file) => ({
+      ...file,
+      id: crypto.randomUUID(),
+    })),
+    artifact: null,
+  };
+  const script = [
+    { call: "readTender", args: {} },
+    {
+      call: "registerNeed",
+      args: {
+        previousTender: previous.previousTender.code,
+        changes: [{ dimension: "deadlines", value: 18 }],
+      },
+    },
+    { call: "readTender", args: {} },
+  ];
+  const requests = fakeModel(
+    (request) =>
+      script[toolResults(request)] ?? { text: "Actualicé el plazo." },
+  );
+  const signal = AbortSignal.timeout(20000);
+  const text = "Reutiliza la licitación anterior de limpieza de quebradas.";
+  const opening = await runTurn(
+    { ...input, recovered: { by: "wording" }, text, history: [] },
+    profiles.kai,
+    signal,
+    () => {},
+    "live",
+  );
+  expect(requests).toHaveLength(0);
+  await runTurn(
+    {
+      ...input,
+      text: "Cambia solo la duración del contrato a 18 meses.",
+      history: [
+        { role: "user", text },
+        { role: "assistant", text: opening.text },
+      ],
+    },
+    profiles.kai,
+    signal,
+    () => {},
+    "live",
+  );
+  const stored = await readConversationTender({
+    id: chat.id,
+    ownerId: buyer.id,
+  });
+  expect(stored?.data.general?.contract.durationMonths).toBe(18);
+  expect(stored?.data.requirement?.objective).toBe(
+    previous.requirement.objective,
+  );
+  expect(stored?.data.sources?.["requirement.objective"]).toBeDefined();
+  expect(
+    stored?.data.sources?.["general.contract.durationMonths"],
+  ).toBeUndefined();
+  expect(requests[1].messages.at(-1)?.content).toContain(
+    previous.requirement.objective,
+  );
+  expect(requests[0].system).toContain("materialsOnly");
+  expect(requests[0].system).not.toContain("¿Qué objetivo tiene la limpieza");
+});
+
 it("lets KAI delegate the previous tender to the history-analyst, which leaves the Ficha with a verified source per datum", async () => {
   const files = await readPreviousTender();
   const facts = citedData(files.map((file) => file.id));

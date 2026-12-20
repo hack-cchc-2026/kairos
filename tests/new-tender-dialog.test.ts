@@ -71,9 +71,12 @@ describe("opening a conversation from a registered tender", () => {
     });
   });
 
-  it("opens the guided 2027 quebradas interview from the tender's code", () => {
+  it("asks for the tender's editable documents and objective, then only what changes", () => {
     const text = openingMessage(tender);
     expect(text).toContain(tender.code);
     expect(text).toContain("limpieza de quebradas 2027");
+    expect(text).toContain(
+      "Usa sus documentos editables y su objetivo como base, y pregúntame solo qué quiero modificar.",
+    );
   });
 });

@@ -7,11 +7,13 @@ import {
   CirclePlusIcon,
   CopyPlusIcon,
   FileTextIcon,
+  XIcon,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -153,8 +155,8 @@ export function NewTenderDialog({ label }: { label: string }) {
           <span>{label}</span>
         </SidebarMenuButton>
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader className="max-[700px]:pr-10">
           <DialogTitle>
             {step === "choose"
               ? "Nueva licitación"
@@ -188,7 +190,7 @@ export function NewTenderDialog({ label }: { label: string }) {
             <Button
               type="button"
               variant="ghost"
-              className="justify-self-start"
+              className="justify-self-start max-[700px]:min-h-11"
               onClick={back}
             >
               <ArrowLeftIcon aria-hidden />
@@ -196,6 +198,17 @@ export function NewTenderDialog({ label }: { label: string }) {
             </Button>
           </div>
         )}
+        <DialogClose asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-2 right-2 max-[700px]:size-11"
+            aria-label="Cerrar"
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );

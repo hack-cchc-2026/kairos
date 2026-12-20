@@ -201,7 +201,16 @@ function Answers({ review }: { review: ReviewView }) {
         </>
       )}
       <Field>
-        <FieldLabel htmlFor="objective">Objetivo</FieldLabel>
+        {review.previousObjective ? (
+          <>
+            <p>Objetivo anterior · {review.previousObjective}</p>
+            <FieldLabel htmlFor="objective">
+              Nuevo objetivo (opcional)
+            </FieldLabel>
+          </>
+        ) : (
+          <FieldLabel htmlFor="objective">Objetivo</FieldLabel>
+        )}
         <Input
           className="min-h-11"
           name="objective"

@@ -7,7 +7,7 @@ import { conversations, tenders } from "../src/server/schema";
 import { saveCompanyProfile } from "../src/server/company-store";
 import { offerView, openOffer } from "../src/server/offer-thread";
 import { writeOfferPart } from "../src/server/offer-store";
-import { runTurn } from "../src/server/agent";
+import { runTurn, type Input } from "../src/server/agent";
 import { profiles } from "../src/profile";
 import { demoCompany } from "../src/offers/demo-company";
 import type { CompanyProfile } from "../src/offers/company";
@@ -80,6 +80,96 @@ describe("Bob in demo mode", () => {
 
     expect(text).toContain("Elige una licitación en «Licitaciones publicadas»");
     expect(activity).toEqual([]);
+  });
+
+  it("reads a supplier attachment and edits only on request without an Oferta", async () => {
+    const ownerId = await supplierWith(demoCompany);
+    const [chat] = await db
+      .insert(conversations)
+      .values({ userId: ownerId })
+      .returning();
+    const quote = "Garantía de 24 meses.";
+    const file = { id: "a", name: "plazo.txt", pages: [quote] };
+    const ask = (text: string, artifact: Input["artifact"] = null) =>
+      runTurn(
+        {
+          conversationId: chat.id,
+          ownerId,
+          text,
+          history: [],
+          files: [file],
+          artifact,
+        },
+        profiles.bob,
+        AbortSignal.timeout(10_000),
+        () => {},
+        "demo",
+      );
+
+    const attached = await ask("Resume la oferta del adjunto.");
+    expect(attached.text).toContain(quote);
+    expect(attached.refs).toEqual([{ attachmentId: file.id, page: 1, quote }]);
+    expect(attached.draft).toBeUndefined();
+
+    for (const request of [
+      "Necesito un borrador de la oferta.",
+      "Prepara un borrador de mi oferta en un documento editable",
+      "Prepara un borrador para postular con el PDF",
+      "Necesito un documento editable para presentar mi oferta.",
+      "Según el PDF, prepara un borrador de la oferta.",
+      "¿Me ayudas a preparar un borrador de la oferta con el PDF?",
+      "segun el pdf prepara un borrador de la oferta",
+    ]) {
+      const offer = await ask(request);
+      expect(offer.text, request).toContain("Elige una licitación");
+      expect(offer.refs, request).toEqual([]);
+      expect(offer.draft, request).toBeUndefined();
+    }
+
+    const initial = await ask("Prepará un borrador");
+    if (!initial.draft) throw new Error(initial.text);
+    const draft = {
+      ...initial.draft,
+      revision: 1,
+      author: "assistant" as const,
+      createdAt: new Date().toISOString(),
+      documentId: crypto.randomUUID(),
+    };
+    const summary = await ask("Resume el adjunto", draft);
+    expect(summary.refs).toEqual([{ attachmentId: file.id, page: 1, quote }]);
+    expect(summary.draft).toBeUndefined();
+    const edit = await ask("Agrega un párrafo al final.", draft);
+    expect(edit.draft?.document.dataStream).toContain("Agrega un párrafo");
+    for (const request of [
+      "Quiero un borrador para mi oferta con el PDF.",
+      "Resume el PDF y prepara mi oferta en un documento editable.",
+      "Prepara un documento editable para participar según las bases.",
+      "Prepara el borrador de la oferta.",
+      "Prepara un borrador de la oferta",
+      "Prepara el primer borrador de la oferta",
+      "¿Me recomiendas que participe según el PDF?",
+      "¿Me aconsejas participar según el PDF?",
+    ]) {
+      const bid = await ask(request, draft);
+      expect.soft(bid.text, request).toContain("Elige una licitación");
+      expect.soft(bid.draft, request).toBeUndefined();
+      expect.soft(bid.refs, request).toEqual([]);
+    }
+  });
+
+  it("prepares the selected Oferta even when asked for an editable document", async () => {
+    const { ownerId, conversationId } = await chosen();
+    const { text, activity } = await turn(
+      conversationId,
+      ownerId,
+      "Prepara un borrador de mi oferta en un documento editable",
+    );
+
+    expect(text).toContain("Preparé un borrador básico de la Oferta");
+    expect(activity).toContain("technical-analyst · writeTechnicalOffer");
+    expect(
+      (await offerView(conversationId))?.data.technical?.metodologia,
+    ).toBeDefined();
   });
 
   it("evaluates the chosen tender with the three analysts and explains the computed recommendation", async () => {

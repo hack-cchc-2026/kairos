@@ -66,6 +66,17 @@ const called = (request: ModelRequest) =>
     (message) => message.tool_calls?.map((call) => call.function.name) ?? [],
   );
 
+function expectViabilityTools(request: ModelRequest) {
+  expect(request.tools).toEqual([
+    "cite",
+    "delegate",
+    "findTenders",
+    "readOffer",
+    "readPages",
+    "searchPages",
+  ]);
+}
+
 // Bob delegates to `delegated` in one reply, reads the Oferta and answers; each
 // analyst reads, assesses and records its own area, in that order.
 const script =
@@ -218,15 +229,7 @@ describe("Bob evaluates the chosen tender by area", () => {
     expect(called(bob[1]).filter((name) => name === "delegate")).toHaveLength(
       3,
     );
-    expect(bob[0].tools).toEqual([
-      "cite",
-      "createDocument",
-      "delegate",
-      "findTenders",
-      "readOffer",
-      "readPages",
-      "searchPages",
-    ]);
+    bob.forEach(expectViabilityTools);
     expect(toolsOf("legal-analyst")).toEqual([
       "assessViability",
       "fillAnnexes",

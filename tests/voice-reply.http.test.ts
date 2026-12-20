@@ -1,6 +1,5 @@
 import { expect, it, vi } from "vitest";
 import bob from "../agent_configs/bob.json";
-import kai from "../agent_configs/kai.json";
 import { api } from "../src/server/api";
 import { Problem } from "../src/server/files";
 import type { ReplyClaim, SavedReply } from "../src/server/store";
@@ -58,14 +57,14 @@ async function refused(pending: Promise<Response>, status: number) {
 }
 
 it.each([
-  ["a KAI buyer", buyer, kai],
-  ["a Bob supplier", supplier, bob],
+  ["a KAI buyer", buyer],
+  ["a Bob supplier", supplier],
 ] as const)(
-  "speaks the saved reply to %s in its agent's configured voice",
-  async (_, viewer, config) => {
+  "speaks the saved reply to %s with Bob's voice settings",
+  async (_, viewer) => {
     const fake = seams();
     const response = await speaker(fake)(viewer, thread, message, "audio");
-    const { tts } = config.conversation_config;
+    const { tts } = bob.conversation_config;
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("audio/mpeg");
@@ -156,12 +155,6 @@ it.each([
   ["application/jsonp", "audio"],
 ] as const)("answers the Accept header %j with %s", (accept, format) => {
   expect(replyFormat(accept)).toBe(format);
-});
-
-it("keeps KAI and Bob on distinct voices", () => {
-  expect(kai.conversation_config.tts.voice_id).not.toBe(
-    bob.conversation_config.tts.voice_id,
-  );
 });
 
 it.each([

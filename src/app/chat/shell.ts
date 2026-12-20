@@ -16,7 +16,7 @@ export type ViewTab = (typeof views)[number];
 
 // The editors that open by themselves, in strip order. Every other document
 // waits in the tree.
-const automatic: View["kind"][] = ["ficha", "offer", "draft"];
+const automatic: View["kind"][] = ["published-pdf", "ficha", "offer", "draft"];
 
 export function opening(documents: WorkspaceDocument[]) {
   return automatic.flatMap((kind) =>

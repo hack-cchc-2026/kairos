@@ -22,6 +22,7 @@ import {
 import { fichaOutline } from "./ficha";
 import type { Entry, Graph, GraphNode, Section, Stage } from "./model";
 import { isClosed, phaseOf } from "./phase";
+import { publicationsOf, publishedBases, publishedOutlines } from "./published";
 import { stagesOf, type Rule } from "./stages";
 import type { Side, WorkspaceInput } from "./workspace";
 
@@ -286,7 +287,7 @@ const offerSections = (offer: OfferView, annexes: Section[]): Section[] => [
 
 const mine = "Mi oferta";
 
-function outlinesOf(offer: OfferView): Outline[] {
+function outlinesOf(offer: OfferView, published: Outline[]): Outline[] {
   const { tender } = offer;
   // A technical and an administrative clause may share an id; the kind keeps
   // their sections apart.
@@ -299,6 +300,10 @@ function outlinesOf(offer: OfferView): Outline[] {
   const sections = tenderSections(tender);
   const offerOutline = offerSections(offer, annexes);
   const licitacion = "Licitación";
+  const original = publishedBases(published);
+  const hasAnnexes = published.some(
+    ({ document }) => document.stage === "annexes",
+  );
 
   return [
     ...filed(
@@ -314,32 +319,37 @@ function outlinesOf(offer: OfferView): Outline[] {
       },
       sections,
     ),
-    ...filed(
-      {
-        id: "tender-bases",
-        title: "Bases",
-        folder: licitacion,
-        icon: "book",
-        meta: count(bases.length, "cláusula", "cláusulas"),
-        stage: "bases",
-        source: true,
-        view: { kind: "reader", sections: bases },
-      },
-      bases,
-    ),
-    ...filed(
-      {
-        id: "tender-annexes",
-        title: "Anexos",
-        folder: licitacion,
-        icon: "form",
-        meta: count(annexes.length, "anexo", "anexos"),
-        stage: "annexes",
-        source: true,
-        view: { kind: "reader", sections: annexes },
-      },
-      annexes,
-    ),
+    ...(original
+      ? [original]
+      : filed(
+          {
+            id: "tender-bases",
+            title: "Bases",
+            folder: licitacion,
+            icon: "book",
+            meta: count(bases.length, "cláusula", "cláusulas"),
+            stage: "bases",
+            source: true,
+            view: { kind: "reader", sections: bases },
+          },
+          bases,
+        )),
+    ...(hasAnnexes
+      ? []
+      : filed(
+          {
+            id: "tender-annexes",
+            title: "Anexos",
+            folder: licitacion,
+            icon: "form",
+            meta: count(annexes.length, "anexo", "anexos"),
+            stage: "annexes",
+            source: true,
+            view: { kind: "reader", sections: annexes },
+          },
+          annexes,
+        )),
+    ...published,
     {
       document: {
         id: "offer",
@@ -466,33 +476,47 @@ function sentEntry(offer: OfferView): Entry[] {
 // conversation's own Borrador. It never reads the Ficha or the technical
 // review, so the buyer's private parts cannot reach it.
 export function bobSide({ thread, offer }: WorkspaceInput): Side {
+  const phase = offer
+    ? phaseOf(offer.status, offer.issues.length === 0)
+    : phaseOf(null, false);
+  const closed = isClosed(phase);
+  const sources = thread.messages.flatMap((message) => message.sources);
+  const publications = publicationsOf(thread.files);
+  const mineOnly = (id: string | null) => id === null || !publications.has(id);
+  const published = publishedOutlines(publications, sources, closed);
   const uploaded = uploadedFiles(
     {
-      sources: thread.messages.flatMap((message) => message.sources),
+      sources: sources.filter(({ attachmentId }) => mineOnly(attachmentId)),
       texts: new Map(),
-      files: thread.files,
+      files: thread.files.filter(({ originalId }) => mineOnly(originalId)),
     },
     { folder: mine, stage: null },
   );
-  const replies = citedReplies("Bob", thread.messages, pagePlace(uploaded));
+  const replies = citedReplies(
+    "Bob",
+    thread.messages,
+    pagePlace([...published, ...uploaded]),
+  );
   const own = draftEntry("Bob", thread.artifact);
 
   if (!offer)
     return {
-      phase: phaseOf(null, false),
+      phase,
       name: undefined,
       entity: "",
       closing: null,
       stages: stagesOf(rules, null, [], false),
-      outlines: [...uploaded, ...draftOutline(thread.artifact, mine, false)],
+      outlines: [
+        ...published,
+        ...uploaded,
+        ...draftOutline(thread.artifact, mine, false),
+      ],
       entries: [...replies, ...own],
       links: { nodes: [], edges: [] },
     };
 
-  const phase = phaseOf(offer.status, offer.issues.length === 0);
-  const closed = isClosed(phase);
   const outlines = [
-    ...outlinesOf(offer),
+    ...outlinesOf(offer, published),
     ...uploaded,
     ...draftOutline(thread.artifact, mine, closed),
   ];

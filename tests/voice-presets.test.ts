@@ -4,7 +4,7 @@ import kai from "../agent_configs/kai.json";
 
 it.each([
   ["Bob", bob, "EeB79JF6GSvSLvGTzOw6"],
-  ["KAI", kai, "6Gr4AVmTax1pMJO0lHRK"],
+  ["KAI", kai, "EeB79JF6GSvSLvGTzOw6"],
 ] as const)(
   "keeps the calibrated private Mini profile for %s",
   (_, preset, voiceId) => {
@@ -51,3 +51,9 @@ it.each([
     });
   },
 );
+
+it("gives KAI exactly Bob's voice settings", () => {
+  expect(kai.conversation_config.tts).toStrictEqual(
+    bob.conversation_config.tts,
+  );
+});

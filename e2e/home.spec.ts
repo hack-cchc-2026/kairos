@@ -6,9 +6,10 @@ import { db } from "../src/server/db";
 import { conversations, tenders } from "../src/server/schema";
 import { demoTender } from "../src/tenders/demo";
 import { TENDER_SCHEMA_VERSION } from "../src/tenders/schema";
+import { pdf } from "../tests/pdf.mjs";
 import { seedTechnical } from "../tests/technical-setup";
 import { expectHome, signIn, signUp } from "./sign-up";
-import { newChat } from "./workspace";
+import { newChat, showConversation } from "./workspace";
 
 // A published copy of the demo tender in a conversation of its own. Its own
 // name keeps it apart from the demo in a supplier's list.
@@ -48,14 +49,91 @@ async function follow(control: Locator, opened: Locator) {
   }).toPass();
 }
 
-async function accountNewChat(page: Page, name: string) {
+async function startFromHome(page: Page, name: string) {
   const fresh = page.getByRole("button", { name, exact: true });
   await follow(
     page.getByRole("button", { name: "Cuenta", exact: true }),
     fresh,
   );
   await fresh.click();
-  await expect(page.getByLabel("Mensaje")).toBeEnabled();
+}
+
+async function registeredTenders(page: Page) {
+  await startFromHome(page, "Nueva licitación");
+  const choices = page.getByRole("dialog", { name: "Nueva licitación" });
+  await expect(
+    choices.getByRole("button", { name: /Crear nueva licitación/ }),
+  ).toBeDisabled();
+  await choices
+    .getByRole("button", { name: /Crear a partir de existente/ })
+    .click();
+  const catalog = page.getByRole("dialog", {
+    name: "Licitaciones registradas",
+  });
+  await expect(catalog).toBeVisible();
+  return catalog;
+}
+
+async function leaveEmptyCatalog(page: Page, width: number) {
+  const catalog = await registeredTenders(page);
+  await expect(
+    catalog.getByText("Aún no hay licitaciones registradas en tu cuenta."),
+  ).toBeVisible();
+  const back = catalog.getByRole("button", { name: "Volver" });
+  const close = catalog.getByRole("button", { name: "Cerrar", exact: true });
+  if (width < 700) {
+    for (const control of [back, close]) {
+      await control.click({ trial: true });
+      const shortestSide = await control.evaluate((button) => {
+        const { width, height } = button.getBoundingClientRect();
+        return Math.min(width, height);
+      });
+      expect(shortestSide).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await back.click();
+  await expect(
+    page.getByRole("dialog", { name: "Nueva licitación" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await closeAccountAfterChooser(page);
+}
+
+async function closeAccountAfterChooser(page: Page) {
+  const account = page.getByRole("dialog", { name: "Cuenta" });
+  await expect(account).toBeVisible();
+  await expect(
+    account.getByRole("button", { name: "Nueva licitación" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(account).toBeHidden();
+  await expectHome(page);
+}
+
+const previous = "2345-96-LR26";
+const documents = [
+  { name: `Bases-${previous}-visadas.pdf`, page: "Plazo de doce meses." },
+  { name: `Anexo_${previous}_3.pdf`, page: "Visita a terreno el 05-03-2025." },
+];
+
+async function expectRecoveredStart(page: Page) {
+  await showConversation(page);
+  const log = page.getByRole("region", { name: "Conversación", exact: true });
+  const message = log.getByRole("group", { name: "Tú", exact: true });
+  await expect(message).toHaveCount(1);
+  await expect(message.getByText(/limpieza de quebradas 2027/)).toContainText(
+    previous,
+  );
+  await expect(message.getByText(/\.pdf$/)).toHaveCount(2);
+  for (const { name } of documents)
+    await expect(message.getByText(name, { exact: true })).toBeVisible();
+  const reply = log.getByRole("group", { name: "KAI", exact: true });
+  await expect(reply).toHaveCount(1);
+  await expect(reply).toContainText("Recuperé 2 documentos editables");
+  await expect(reply).toContainText(
+    "¿Qué te gustaría modificar en la nueva licitación?",
+  );
+  await expect(reply).not.toContainText("¿Qué objetivo");
 }
 
 // Back from a conversation without a message, by keyboard. Leaving it adds
@@ -107,9 +185,16 @@ for (const { role, agent, start } of roles)
 
         await newChat(page);
         await expect(page.getByRole("heading", { name: agent })).toBeVisible();
+        await expect(page.getByRole("tab")).toHaveCount(0);
         await backHome(page);
 
-        await accountNewChat(page, start);
+        if (agent === "KAI") {
+          await leaveEmptyCatalog(page, width);
+          await expectEmptyHome(page);
+          return;
+        }
+        await startFromHome(page, start);
+        await expect(page.getByLabel("Mensaje")).toBeEnabled();
         await expect(page.getByRole("heading", { name: agent })).toBeVisible();
         await expect(page.getByRole("tab")).toHaveCount(0);
         await backHome(page);
@@ -278,9 +363,58 @@ for (const width of [390, 1440])
         page.getByRole("heading", { name: "Mis licitaciones" }),
       ).toBeVisible();
 
-      await accountNewChat(page, "Nueva licitación");
-      await expect(page.getByRole("heading", { name: "KAI" })).toBeVisible();
-      await expect(page.getByRole("tab")).toHaveCount(0);
+      const catalog = await registeredTenders(page);
+      await expect(
+        catalog.getByText(/Aún no hay licitaciones registradas/),
+      ).toBeVisible();
+      await catalog
+        .getByRole("button", { name: "Cerrar", exact: true })
+        .click();
+      await closeAccountAfterChooser(page);
+    });
+
+    test("a buyer starts one conversation with both registered documents", async ({
+      page,
+    }) => {
+      await signUp(page, "Comprador");
+      await newChat(page);
+      await page.locator("input[type=file]").setInputFiles(
+        documents.map(({ name, page: text }) => ({
+          name,
+          mimeType: "application/pdf",
+          buffer: pdf([previous + " Limpieza de quebradas.", text]),
+        })),
+      );
+      const message = page.getByLabel("Mensaje");
+      await message.fill("Reconstruye la licitación " + previous);
+      await page.getByRole("button", { name: "Enviar", exact: true }).click();
+      await expect(message).toHaveValue("");
+      await expect(message).toBeEnabled();
+      await expect(page).toHaveURL(/\/chat\?id=/);
+      const source = page.url();
+      await page
+        .getByRole("link", { name: "Volver a mis licitaciones" })
+        .click();
+      await expectHome(page);
+
+      const catalog = await registeredTenders(page);
+      const choice = catalog.getByRole("button", {
+        name: /2345-96-LR26 · 2 documentos/,
+      });
+      let submissions = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/turns"))
+          submissions++;
+      });
+      await choice.click();
+      await expect(page).toHaveURL(/\/chat\?id=/);
+      const created = page.url();
+      expect(created).not.toBe(source);
+      await expectRecoveredStart(page);
+      await page.reload();
+      await expect(page).toHaveURL(created);
+      await expectRecoveredStart(page);
+      expect(submissions).toBe(1);
     });
   });
 

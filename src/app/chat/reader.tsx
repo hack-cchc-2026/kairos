@@ -5,7 +5,7 @@ import { Separator } from "@/components/ui/separator";
 import { CitedPage } from "./ficha";
 import { sectionId } from "./shell";
 
-export const metaLine = ({ meta, source }: WorkspaceDocument) =>
+const metaLine = ({ meta, source }: WorkspaceDocument) =>
   source ? meta + " · Solo lectura" : meta;
 
 // A document that has no editor: its title, what it is, then one heading per

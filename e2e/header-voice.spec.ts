@@ -13,7 +13,12 @@ import { OFFER_SCHEMA_VERSION } from "../src/offers/schema";
 import { demoTender } from "../src/tenders/demo";
 import { TENDER_SCHEMA_VERSION } from "../src/tenders/schema";
 import { signUp } from "./sign-up";
+import { fakeMicrophone, fakeMini } from "./voice";
+import { startWork } from "../src/tenders/repurchase";
+import { referenceTenders } from "../src/tenders/reference-tenders";
 import { newChat, openAccount } from "./workspace";
+
+test.use(fakeMicrophone);
 
 const roles = [
   { role: "Proveedor", agent: "Bob" },
@@ -51,7 +56,7 @@ async function publish(ownerId: string, conversationId: string | null) {
       publishedAt: new Date(),
     })
     .returning();
-  return tender.id;
+  return { id: tender.id, name };
 }
 
 async function listingFor(role: Role, email: string) {
@@ -61,8 +66,8 @@ async function listingFor(role: Role, email: string) {
     .values({ userId: account.id, title: "Licitación de prueba" })
     .returning();
   if (role === "Comprador") {
-    await publish(account.id, chat.id);
-    return;
+    const tender = await publish(account.id, chat.id);
+    return { chat: chat.id, name: tender.name };
   }
   const buyer = crypto.randomUUID();
   await db.insert(user).values({
@@ -71,12 +76,14 @@ async function listingFor(role: Role, email: string) {
     email: buyer + "@example.invalid",
     role: "buyer",
   });
+  const tender = await publish(buyer, null);
   await db.insert(offers).values({
-    tenderId: await publish(buyer, null),
+    tenderId: tender.id,
     ownerId: account.id,
     schemaVersion: OFFER_SCHEMA_VERSION,
     conversationId: chat.id,
   });
+  return { chat: chat.id, name: tender.name };
 }
 
 function bounds(locator: Locator) {
@@ -207,4 +214,56 @@ test("a refused buyer is asked for a buyer account", async ({ page }) => {
   await expect(header.getByRole("alert")).toContainText(
     "Inicia sesión con una cuenta de Comprador para hablar con KAI.",
   );
+});
+
+test.describe("Mini in an open conversation", () => {
+  for (const { role, agent } of roles) {
+    test(
+      agent + " knows the open tender before the first voice question",
+      async ({ page }) => {
+        const { chat, name } = await listingFor(role, await signUp(page, role));
+        const mini = await fakeMini(page);
+        await page.goto("/chat?id=" + chat);
+        await page.getByRole("button", { name: "Hablar con " + agent }).click();
+        await expect.poll(() => mini.contexts.join(" ")).toContain(name);
+        expect(mini.contexts.join(" ")).not.toContain(chat);
+        expect(mini.messages).toEqual([]);
+      },
+    );
+  }
+
+  test("KAI recognizes a registered previous tender before the new draft has a name", async ({
+    page,
+  }) => {
+    const email = await signUp(page, "Comprador");
+    const [buyer] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    const [chat] = await db
+      .insert(conversations)
+      .values({ userId: buyer.id, title: "Mensaje privado del comprador" })
+      .returning();
+    const [reference] = referenceTenders;
+    await db.insert(tenders).values({
+      ownerId: buyer.id,
+      conversationId: chat.id,
+      schemaVersion: TENDER_SCHEMA_VERSION,
+      need: {
+        previousTender: reference.code,
+        changes: [],
+        guided: true,
+        work: startWork(),
+      },
+    });
+    const mini = await fakeMini(page);
+    await page.goto("/chat?id=" + chat.id);
+    await page.getByRole("button", { name: "Hablar con KAI" }).click();
+    await expect.poll(() => mini.contexts.join(" ")).toContain(reference.code);
+    const context = mini.contexts.join(" ");
+    expect(context).toMatch(/anterior/i);
+    expect(context).toMatch(/limpieza de quebradas/i);
+    expect(context).not.toContain("Mensaje privado");
+    expect(mini.messages).toEqual([]);
+  });
 });

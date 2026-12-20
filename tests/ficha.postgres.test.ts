@@ -82,6 +82,28 @@ describe("the Ficha of a KAI conversation", () => {
     expect((await readThread(chat.id)).tender).toBeNull();
   });
 
+  it("names the previous tender only by a registered tender code", async () => {
+    const coded = await conversation();
+    const loose = await conversation();
+    const files = await attach(coded.id);
+
+    expect((await readThread(coded.id)).previousTenderCode).toBeUndefined();
+    await registerNeed.run(
+      { previousTender: "2345-96-LR26", changes: [] },
+      context(kai, coded, files),
+    );
+    await registerNeed.run(
+      { previousTender: "la del año pasado; pide el código", changes: [] },
+      context(kai, loose, await attach(loose.id)),
+    );
+
+    expect((await readThread(coded.id)).previousTenderCode).toBe(
+      "2345-96-LR26",
+    );
+    expect((await readThread(loose.id)).needRegistered).toBe(true);
+    expect((await readThread(loose.id)).previousTenderCode).toBeUndefined();
+  });
+
   it("shows the reconstructed data with the file name and page text of each source", async () => {
     const chat = await conversation();
     const files = await attach(chat.id);

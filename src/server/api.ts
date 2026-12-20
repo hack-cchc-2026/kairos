@@ -10,6 +10,7 @@ import {
   publishTender,
 } from "./tender-store";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -43,6 +44,8 @@ import { requestLogs } from "./logs";
 import { start } from "./turn";
 import { replyFormat, voiceReply, voiceToken } from "./voice";
 import { spokenReply } from "../shared/voice";
+import { maxCopyBytes, workingCopyWrite } from "../shared/working-copy";
+import { readWorkingCopy, writeWorkingCopy } from "./working-copy-store";
 
 type Session = { Variables: { viewer: Viewer } };
 const reads = new Set(["GET", "HEAD"]);
@@ -93,6 +96,13 @@ function jsonBody<T extends z.ZodType<object>>(schema: T) {
     await next();
   });
 }
+
+const copyBody = bodyLimit({
+  maxSize: maxCopyBytes,
+  onError: () => {
+    throw new Problem(413, "La copia es demasiado larga.");
+  },
+});
 
 const technicalBuyer = createMiddleware<Session>(async (c, next) => {
   if (c.var.viewer.agent !== "kai")
@@ -286,6 +296,43 @@ export const api = router
     jsonBody(offerSend),
     async (c) =>
       c.json(await sendOffer(c.req.param("id"), c.req.valid("json"))),
+  )
+  .get(
+    "/conversations/:id/working-copies/:attachmentId",
+    signedIn,
+    supplier,
+    owned,
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(
+        await readWorkingCopy({
+          conversationId: c.req.param("id"),
+          ownerId: c.var.viewer.userId,
+          attachmentId: c.req.param("attachmentId"),
+        }),
+      );
+    },
+  )
+  .put(
+    "/conversations/:id/working-copies/:attachmentId",
+    signedIn,
+    supplier,
+    owned,
+    copyBody,
+    jsonBody(workingCopyWrite),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(
+        await writeWorkingCopy(
+          {
+            conversationId: c.req.param("id"),
+            ownerId: c.var.viewer.userId,
+            attachmentId: c.req.param("attachmentId"),
+          },
+          c.req.valid("json"),
+        ),
+      );
+    },
   )
   .put(
     "/conversations/:id/quantity",

@@ -48,7 +48,7 @@ export const sourceKey = ({ attachmentId, page, quote }: Source) =>
 
 export const attachmentDocument = (id: string) => "attachment:" + id;
 
-const pageSection = (page: number) => "page-" + page;
+export const pageSection = (page: number) => "page-" + page;
 
 const pageCount = (pages: number) =>
   pages ? count(pages, "página citada", "páginas citadas") : "PDF original";

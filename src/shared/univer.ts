@@ -150,29 +150,33 @@ function checkRanges(body: Ranges, context: z.RefinementCtx) {
       context.addIssue({ code: "custom", path: [path], message });
 }
 
-export const univerBody = z
-  .object({
-    dataStream: z
-      .string()
-      .max(maxDocumentLength)
-      .regex(/^(?:[^\p{Cc}\p{Cs}]|[\t\r\n])*\r\n$/u),
-    textRuns: z.array(textRun).max(maxDocumentLength).default([]),
-    paragraphs: z.array(paragraph).min(1).max(maxDocumentLength),
-    sectionBreaks: z.array(sectionBreak).length(1),
-    tables: none,
-    customBlocks: none,
-    customRanges: none,
-    customDecorations: none,
-    blockRanges: none,
-    columnGroups: none,
-  })
-  .superRefine(checkRanges)
-  .transform(({ dataStream, textRuns, paragraphs, sectionBreaks }): Ranges => ({
-    dataStream,
-    textRuns,
-    paragraphs,
-    sectionBreaks,
-  }));
+export const univerBodyWithLimit = (maxLength: number) =>
+  z
+    .object({
+      dataStream: z
+        .string()
+        .max(maxLength)
+        .regex(/^(?:[^\p{Cc}\p{Cs}]|[\t\r\n])*\r\n$/u),
+      textRuns: z.array(textRun).max(maxLength).default([]),
+      paragraphs: z.array(paragraph).min(1).max(maxLength),
+      sectionBreaks: z.array(sectionBreak).length(1),
+      tables: none,
+      customBlocks: none,
+      customRanges: none,
+      customDecorations: none,
+      blockRanges: none,
+      columnGroups: none,
+    })
+    .superRefine(checkRanges)
+    .transform(
+      ({ dataStream, textRuns, paragraphs, sectionBreaks }): Ranges => ({
+        dataStream,
+        textRuns,
+        paragraphs,
+        sectionBreaks,
+      }),
+    );
+export const univerBody = univerBodyWithLimit(maxDocumentLength);
 export type UniverBody = z.output<typeof univerBody>;
 
 export const plainText = (body: UniverBody) =>

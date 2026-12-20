@@ -1,8 +1,10 @@
 import { RunTrace } from "./trace";
 import type { AgentProfile } from "../profile";
 import type { Budget } from "./live";
+import { documentMode, draftIsSource } from "./document-intent";
+import type { ReferenceCode } from "../tenders/reference-tenders";
 import { toBody, toContent } from "./document-content";
-import { bodyFromText } from "../shared/univer";
+import { bodyFromText, plainText } from "../shared/univer";
 import type {
   Artifact,
   DocumentText,
@@ -12,7 +14,7 @@ import type {
   Message,
 } from "../shared/contracts";
 export type Input = {
-  recovered?: boolean;
+  recovered?: { by: "choice"; code: ReferenceCode } | { by: "wording" };
   runId?: string;
   conversationId: string;
   ownerId: string;
@@ -35,6 +37,7 @@ const paragraphsOf = (text: string) =>
   toContent(bodyFromText(text)).map(({ runs }) => ({ runs }));
 function sampleDraft(input: Input, text: string): Draft | undefined {
   const base = input.artifact;
+
   if (base)
     return {
       title: base.title,
@@ -46,16 +49,39 @@ function sampleDraft(input: Input, text: string): Draft | undefined {
   if (/borrador|draft/i.test(input.text) || documentRequest.test(input.text))
     return { title: "Borrador", document: toBody(paragraphsOf(text)) };
 }
-function echo(input: Input, profile: AgentProfile, emit: Emit): Result {
+const excerpt = (text: string) => text.trim().slice(0, 300);
+
+function draftExcerpt(artifact: Artifact | null): Result {
+  if (!artifact) return { text: "Aún no hay un borrador.", refs: [] };
+
+  const text = excerpt(plainText(artifact.document));
+  return { text: text || "El borrador está vacío.", refs: [] };
+}
+
+function attachmentExcerpt(input: Input, emit: Emit): Result {
   const file = input.files.at(-1);
-  const quote = file?.pages[0]?.trim().slice(0, 300);
-  if (file && quote) emit({ type: "activity", label: "Leyendo " + file.name });
-  const refs = file && quote ? [{ attachmentId: file.id, page: 1, quote }] : [];
-  const draft = sampleDraft(input, quote || input.text);
+  const quote = excerpt(file?.pages[0] ?? "");
+  if (!file || !quote) return { text: input.text, refs: [] };
+
+  emit({ type: "activity", label: "Leyendo " + file.name });
+  return { text: quote, refs: [{ attachmentId: file.id, page: 1, quote }] };
+}
+
+function echo(
+  input: Input,
+  profile: AgentProfile,
+  emit: Emit,
+  readOnly: boolean,
+): Result {
+  const source =
+    readOnly && draftIsSource(input.text)
+      ? draftExcerpt(input.artifact)
+      : attachmentExcerpt(input, emit);
+  const draft = readOnly ? undefined : sampleDraft(input, source.text);
   const text = draft
     ? "Borrador de prueba guardado."
-    : profile.name + " · Modo de prueba · " + (quote || input.text);
-  return { text, draft, refs };
+    : profile.name + " · Modo de prueba · " + source.text;
+  return { text, draft, refs: source.refs };
 }
 async function demoResult(
   input: Input,
@@ -63,15 +89,16 @@ async function demoResult(
   signal: AbortSignal,
   emit: Emit,
 ): Promise<Result> {
+  const mode = documentMode(profile.id, input);
   const scripted =
-    !documentRequest.test(input.text) &&
+    (mode === "tender" || !documentRequest.test(input.text)) &&
     (await profile.demo?.(input, signal, emit));
   return scripted
     ? {
         ...scripted,
         text: profile.name + " · Modo de prueba · " + scripted.text,
       }
-    : echo(input, profile, emit);
+    : echo(input, profile, emit, mode !== "write");
 }
 async function streamWords(text: string, signal: AbortSignal, emit: Emit) {
   for (const word of text.match(/\S+\s*/g) ?? []) {

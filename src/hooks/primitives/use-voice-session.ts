@@ -1,3 +1,4 @@
+import type { VoiceContext } from "@/shared/voice";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { agents, AgentId } from "@/shared/agents";
 import { createVoiceAudio } from "./voice-audio";
@@ -49,6 +50,7 @@ export function useVoiceSession(
   submitVoice: SubmitVoice,
   accountKey: string,
   conversationId: string | null,
+  context: VoiceContext | null,
 ) {
   const agent = name === "KAI" ? "kai" : "bob";
   const [voice, setVoice] = useState<Voice>({ state: "idle" });
@@ -79,6 +81,10 @@ export function useVoiceSession(
     session.current?.call.setDisabled(disabled);
   }, [disabled, submitVoice]);
 
+  useLayoutEffect(() => {
+    session.current?.call.setContext(context);
+  }, [context]);
+
   function start() {
     if (disabled || session.current || document.visibilityState !== "visible")
       return;
@@ -105,6 +111,7 @@ export function useVoiceSession(
         },
       );
 
+      call.setContext(context);
       session.current = { call, meter };
       call.start();
     } catch {

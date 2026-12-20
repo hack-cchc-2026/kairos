@@ -1,5 +1,6 @@
-import type { DocumentText } from "../shared/contracts";
-import { maxFacts, type Fact } from "./history";
+import { maxQuote, type DocumentText } from "../shared/contracts";
+import { findQuote } from "../shared/quote";
+import { fact, maxFacts, type Fact } from "./history";
 import { statedDates, statedNumbers } from "./stated";
 
 type Value = Fact["value"];
@@ -259,6 +260,23 @@ export function statement(path: string, value: Value, unit?: string) {
   throw new Error("Dato sin enunciado: " + path);
 }
 
+function excerpt(said: string, page: string, value: Value) {
+  if (said.length <= maxQuote) return said;
+
+  if (!said.endsWith(": " + kinds.text.show(value) + ".")) return;
+  const opening = said.indexOf("«") + 1;
+
+  for (
+    let end = said.lastIndexOf(" ", maxQuote);
+    end > opening;
+    end = said.lastIndexOf(" ", end - 1)
+  ) {
+    const quote = said.slice(0, end);
+
+    if (findQuote(page, quote)) return quote;
+  }
+}
+
 function factOf(said: string) {
   const [, label, shown] = /^(.+?): (.+)\.$/.exec(said) ?? [];
 
@@ -282,17 +300,20 @@ export const readStatements = (files: DocumentText[]): Fact[] =>
   files.flatMap((file) =>
     file.pages.flatMap((text, index) =>
       Array.from(text.replace(/\s+/g, " ").matchAll(statements), ([said]) => {
-        const quote = said.trim();
-        const fact = factOf(quote);
+        const statement = said.trim();
+        const found = factOf(statement);
+        const stated =
+          found &&
+          fact.safeParse({
+            ...found,
+            citation: {
+              attachmentId: file.id,
+              page: index + 1,
+              quote: excerpt(statement, text, found.value),
+            },
+          });
 
-        return fact
-          ? [
-              {
-                ...fact,
-                citation: { attachmentId: file.id, page: index + 1, quote },
-              },
-            ]
-          : [];
+        return stated?.success ? [stated.data] : [];
       }).flat(),
     ),
   );

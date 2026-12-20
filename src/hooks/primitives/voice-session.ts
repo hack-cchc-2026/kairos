@@ -1,3 +1,4 @@
+import type { VoiceContext } from "@/shared/voice";
 import { z } from "zod";
 import type { AgentId } from "@/shared/agents";
 import { realtimeGrant, scribeToken, spokenReply } from "@/shared/voice";
@@ -161,6 +162,7 @@ export function createVoiceSession(
   const { signal } = lifetime;
   let phase: Phase = "idle";
   let disabled = false;
+  let context: VoiceContext | null = null;
   let dialog: ReturnType<typeof openVoiceDialog> | undefined;
   let listener: AbortController | undefined;
   let microphone: Capture | undefined;
@@ -291,6 +293,7 @@ export function createVoiceSession(
         ready() {
           connected();
           dialog = call;
+          call.setContext(context);
         },
       });
     } else connect(grant.token, capture, connected);
@@ -343,6 +346,10 @@ export function createVoiceSession(
 
       sessionDeadline = setTimeout(() => fail("timeout"), sessionLimit);
       resumeListening();
+    },
+    setContext(value: VoiceContext | null) {
+      context = value;
+      dialog?.setContext(value);
     },
     setDisabled(value: boolean) {
       disabled = value;

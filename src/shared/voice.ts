@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+export type VoiceContext = {
+  text: string;
+  canIdentifyTender: boolean;
+};
+
 export const scribeToken = z.object({
   token: z.string().trim().min(1).max(4096),
 });

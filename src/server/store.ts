@@ -10,7 +10,9 @@ import {
   sum,
   exists,
   isNull,
+  isNotNull,
 } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "./db";
 import {
   conversations,
@@ -19,6 +21,8 @@ import {
   tenders,
   artifacts,
   messages,
+  offers,
+  publishedDocuments,
   runs,
 } from "./schema";
 import type {
@@ -30,12 +34,13 @@ import type {
 } from "../shared/contracts";
 import { Problem, recentCitations } from "./files";
 import { turnMemory } from "./memory-store";
-import { isAmount } from "../tenders/history";
+import { isAmount, wholeCode } from "../tenders/history";
 import { readFicha } from "./tender-store";
 import { pdfSources, uniquePriorCaseCopies } from "./prior-materials";
 import type { PriorRequest } from "../tenders/prior-case";
 import type { Usage } from "./live";
 import { bodyFromText, plainText, univerBody } from "../shared/univer";
+import { ownedOffer } from "./working-copy-store";
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const active = (id: string) =>
   and(eq(runs.conversationId, id), eq(runs.status, "running"));
@@ -77,6 +82,7 @@ async function latest(id: string, client: Tx | typeof db = db) {
     .limit(1);
   return row ? artifactOf(row) : null;
 }
+const registeredCode = z.string().regex(wholeCode);
 function historicalAmounts(tender: Thread["tender"]) {
   if (!tender) return;
   const confirmed = new Set(tender.confirmed);
@@ -116,16 +122,28 @@ export async function readThread(id: string): Promise<Thread> {
       originalId: sql<
         string | null
       >`case when ${attachments.originalSha256} is not null then ${attachments.id} end`,
+      publishedTitle: publishedDocuments.title,
+      publishedSection: publishedDocuments.section,
     })
     .from(attachments)
     .innerJoin(messages, eq(attachments.messageId, messages.id))
     .innerJoin(runs, eq(messages.runId, runs.id))
+    .innerJoin(conversations, eq(conversations.id, attachments.conversationId))
+    .leftJoin(offers, ownedOffer)
+    .leftJoin(
+      publishedDocuments,
+      and(
+        eq(publishedDocuments.attachmentId, attachments.id),
+        isNotNull(offers.id),
+      ),
+    )
     .where(eq(attachments.conversationId, id));
-  const [{ title, summary, needRegistered }] = await db
+  const [{ title, summary, needRegistered, previousTender }] = await db
     .select({
       title: conversations.title,
       summary: conversations.summary,
       needRegistered: sql<boolean>`${tenders.need} is not null`,
+      previousTender: sql<string | null>`${tenders.need} ->> 'previousTender'`,
     })
     .from(conversations)
     .leftJoin(
@@ -142,6 +160,7 @@ export async function readThread(id: string): Promise<Thread> {
     title,
     summary,
     needRegistered,
+    previousTenderCode: registeredCode.safeParse(previousTender).data,
     historicalAmounts: historicalAmounts(tender),
     messages: rows.map((row) => ({
       ...row,

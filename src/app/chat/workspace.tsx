@@ -43,6 +43,7 @@ import { turnsOf } from "./turns";
 import { UrgentBell } from "./urgent-actions-panel";
 import { urgentActionsOf } from "./urgent-actions-view";
 import type { ActionResult } from "./urgent-results";
+import { voiceContext } from "./voice-context";
 
 const WORKING = "Trabajando";
 const EVALUATE = "Evalúa si me conviene participar en esta licitación.";
@@ -381,6 +382,7 @@ export function Workspace({
         <VoiceControl
           accountKey={accountKey}
           conversationId={current}
+          context={voiceContext(current, workspace, data.parts)}
           agent={agent}
           disabled={locked.composer}
           submitVoice={submitVoice}

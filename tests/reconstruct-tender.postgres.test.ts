@@ -1195,6 +1195,45 @@ it("K2 guards corrections by owner and revision and replays K4 on a guided draft
 });
 
 describe("reading the stated facts in one step", () => {
+  it("keeps the complete description and a verifiable excerpt when the statement exceeds 500 characters", async () => {
+    const { chat, files, register, stored } = await recompra();
+    const description = "Limpieza periódica de cauces y taludes. "
+      .repeat(15)
+      .trim();
+    const bases = files[1];
+    bases.pages[0] = bases.pages[0]
+      .replace(/\s+/g, " ")
+      .replace(previous.general.description, description);
+    expect(bases.pages[0]).toContain(description);
+    const context = {
+      signal: AbortSignal.timeout(10000),
+      caller: analyst,
+      conversation: chat,
+      files,
+      paid: noPaidCalls,
+    };
+    await register(unchanged);
+    const { facts } = await readStatedFacts.run({}, context);
+    expect(facts).toContainEqual(
+      expect.objectContaining({
+        path: "general.description",
+        value: description,
+      }),
+    );
+    await reconstructTender.run(
+      { facts: [], includeStatedFacts: true },
+      context,
+    );
+    const data = await stored();
+    expect(data?.general?.description).toBe(description);
+    expect(data?.requirement?.objective).toBe(previous.requirement.objective);
+    const source = data?.sources?.["general.description"];
+    expect(source?.attachmentId).toBe(bases.id);
+    expect(source?.page).toBe(1);
+    expect(source?.quote).toContain("Limpieza periódica de cauces");
+    expect(bases.pages[0]).toContain(source?.quote);
+  });
+
   it("reuses the four PDFs without copying the facts and drops them on an explicit empty rebuild", async () => {
     const { chat, files, register, stored } = await recompra();
     const crossed = {

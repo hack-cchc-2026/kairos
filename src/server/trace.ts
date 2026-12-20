@@ -17,6 +17,13 @@ type Step = {
   seconds: number;
   usage?: Usage;
 };
+
+function outcome(failed: boolean, label: string) {
+  return failed
+    ? { $ai_is_error: true, $ai_error: label }
+    : { $ai_is_error: false };
+}
+
 export class RunTrace {
   errorCode?: import("./files").AttachmentError;
   private readonly start: number;
@@ -95,15 +102,16 @@ export class RunTrace {
   }
   events(success: boolean) {
     const common = { $ai_trace_id: this.id, $process_person_profile: false };
+    const turnName = this.agent + ".turn";
     const root = {
       distinctId: this.id,
       event: "$ai_trace",
       timestamp: new Date(this.start),
       properties: {
         ...common,
-        $ai_span_name: this.agent + ".turn",
+        $ai_span_name: turnName,
         $ai_latency: (this.now() - this.start) / 1000,
-        $ai_is_error: !success,
+        ...outcome(!success, this.errorCode ?? turnName),
         actor: this.agent,
         ...(this.errorCode ? { error_code: this.errorCode } : {}),
       },
@@ -120,7 +128,10 @@ export class RunTrace {
           $ai_span_id: step.id,
           $ai_span_name: step.name,
           $ai_latency: step.seconds,
-          $ai_is_error: step.failed,
+          ...outcome(
+            step.failed,
+            step.actor + "." + (model ? "model" : step.name),
+          ),
           actor: step.actor,
           ...(model ? this.generation(step.usage) : {}),
         },

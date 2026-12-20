@@ -42,9 +42,17 @@ for (const role of ["Comprador", "Proveedor"] as const) {
     expect(original.status()).toBe(200);
     expect(original.headers()["content-type"]).toBe("application/pdf");
     expect(original.headers()["cache-control"]).toContain("no-store");
+    const panel = page.getByRole("tabpanel");
+    await expect(frame).toBeVisible();
+    expect(await frame.boundingBox()).toEqual(await panel.boundingBox());
+    await expect(panel).toHaveText("");
+    await expect(panel.getByRole("button")).toHaveCount(0);
+    await expect(panel.getByRole("link")).toHaveCount(0);
+    await page.getByRole("button", { name: "Ampliar documento" }).click();
     await expect(
-      page.getByRole("link", { name: "Abrir en una pestaña nueva" }),
-    ).toBeInViewport({ ratio: 1 });
+      page.getByRole("button", { name: "Salir de lectura" }),
+    ).toBeVisible();
+    expect(await frame.boundingBox()).toEqual(await panel.boundingBox());
     const copy = await page.request.get(original.url());
     expect(await copy.body()).toEqual(buffer);
   });

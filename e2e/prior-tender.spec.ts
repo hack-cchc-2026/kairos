@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pdf } from "../tests/pdf.mjs";
 import { signUp } from "./sign-up";
-import { newChat, openDocument, showConversation } from "./workspace";
+import {
+  newChat,
+  openAccount,
+  openDocument,
+  openTab,
+  showConversation,
+} from "./workspace";
 import { writeDocument } from "./document-field";
 
 const previous = "2345-96-LR26";
@@ -43,6 +49,63 @@ async function send(page: Page, text: string) {
 
 for (const width of [390, 1440]) {
   for (const colorScheme of ["light", "dark"] as const) {
+    test(
+      "keeps the registered objective after a scope change at " +
+        width +
+        " in " +
+        colorScheme,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 840 });
+        await page.emulateMedia({ colorScheme });
+        await signUp(page, "Comprador");
+        await newChat(page);
+        const objective = "Evitar desbordes durante las lluvias.";
+        const document = file(
+          "Bases-" + previous + ".pdf",
+          "Objetivo: «" +
+            objective +
+            "». Alcance: «Limpieza y retiro de árboles».",
+        );
+        await page.locator("input[type=file]").setInputFiles(document);
+        await send(page, "Reconstruye la licitación " + previous);
+        await page.goto("/chat");
+        await openAccount(page);
+        await page
+          .getByRole("button", { name: "Nueva licitación", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: /Crear a partir de existente/ })
+          .click();
+        await page
+          .getByRole("button", { name: /2345-96-LR26 · 1 documento/ })
+          .click();
+        await showConversation(page);
+        const reply = page.getByRole("group", { name: "KAI", exact: true });
+        await expect(reply).toContainText(
+          "¿Qué te gustaría modificar en la nueva licitación?",
+        );
+        await expect(reply).not.toContainText("¿Qué objetivo");
+        await send(
+          page,
+          "Mantén la limpieza del cauce, pero esta vez excluye el retiro de árboles",
+        );
+        await page.reload();
+        await openTab(page, "Ficha");
+        const rows = page.locator("dl > div");
+        const saved = rows.filter({ hasText: "Objetivo" });
+        await expect(saved).toContainText(objective);
+        await expect(
+          saved.getByRole("button", { name: /pág. 2/ }),
+        ).toBeVisible();
+        await expect(rows.filter({ hasText: "Alcance" })).toContainText(
+          "Limpieza del cauce",
+        );
+        await expect(page.getByLabel("Objetivo", { exact: true })).toHaveCount(
+          0,
+        );
+      },
+    );
+
     test(
       "reuses and edits a previous annex at " + width + " in " + colorScheme,
       async ({ page }) => {

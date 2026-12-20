@@ -6,7 +6,11 @@
 
 - Hack 2026 CChC reviewers can now follow the Las Condes case in Spanish, see both sign-in layouts and run a two-account demo with synthetic documents. [Hack #1](https://github.com/hack-cchc-2026/kairos/issues/1)
 
-- Buyers can choose «Nueva licitación» → «Crear a partir de existente» and pick the registered quebradas tender (2345-96-LR26). KAI opens a new conversation with every document already loaded for that tender, without uploading or scanning anything again, and starts its guided 2027 quebradas interview. «Crear nueva licitación» is shown closed in this demo. Only documents from the buyer's own conversations are used. See [ADR 0181](docs/adr/0181-start-a-tender-from-a-registered-one.md). [#156]
+- In Bob, suppliers open the original Bases as a PDF and edit private copies of published documents in Univer Docs with autosave. After migrations 0021 and 0022, operators [register the published files](README.md#register-published-documents-in-bob) for each imported Oferta. [#164]
+
+- The [two-account demo](README.md#1-probar-la-demo-con-dos-cuentas) walks reviewers through a sample tender, private offer reviews and delivery. The guide distinguishes simulated responses from live model behavior. [#168]
+
+- Buyers can choose «Nueva licitación» → «Crear a partir de existente» and pick the registered quebradas tender (2345-96-LR26). KAI opens a new conversation with the buyer’s documents without uploading or scanning them again. «Crear nueva licitación» stays disabled in this demo. See [ADR 0181](docs/adr/0181-start-a-tender-from-a-registered-one.md). [#156]
 - Buyers can start a new KAI chat by asking to reuse an earlier tender by code or subject. When one case matches, KAI opens editable copies by page, including the bases and numbered annexes it recognizes. Originals and prior decisions stay in the source chat. See [ADR 0177](docs/adr/0177-recover-prior-case-materials.md). [#14]
 
 - Buyers and suppliers can open their own retained PDFs in the workspace and follow citations to the source page. The [private viewer](README.md#private-originals) uses the existing bucket. Earlier text-only records keep their available cited text. [#110]
@@ -86,6 +90,9 @@
 
 ### Changed
 
+- KAI uses Bob’s voice and speech settings. Operators should update KAI’s private ElevenLabs profile from [the preset](agent_configs/kai.json) and keep the two agent IDs separate. [#72]
+- Operators can identify failed model calls, tools and delegations in PostHog by actor and operation. Failed turns show the attachment error code when available. [#171]
+
 - With [Realtime Mini](README.md#configure-speech), KAI and Bob keep listening during spoken requests. They can explain progress in their own words and summarize the saved answer. Ask «¿Cómo vas?» or add an instruction for the next turn. Ending the call discards unsent instructions. Set both private agent IDs to enable this mode. [#72]
 - **Hablar con KAI** and **Hablar con Bob** start a call with one click, even on first use. The browser may still ask for microphone access. [#155]
 - Visitors sign in from a form fixed over the public page's story instead of opening `/login` first. It stays centered on a phone and, from 1000 px wide, sits above the characters' faces with the headline to its left. `/login` stays for the private pages that send visitors back to sign in. See [ADR 0110](docs/adr/0110-sign-in-from-the-hero.md). [#102]
@@ -103,6 +110,18 @@
 
 ### Fixed
 
+- KAI can identify the open tender or guided draft during a call without waiting for a chat reply. It distinguishes the draft from the earlier tender. [#72]
+- KAI keeps a [cited objective](docs/adr/0192-guided-objective.md) during a guided interview and asks what should change. Buyers can replace the objective in Ficha. [#72]
+
+- KAI and Bob start a [voice call](docs/adr/0191-voice-in-the-open-tender.md) with the open tender and current step. They receive updates when the workspace changes. KAI can identify a previous tender even while the new draft has no name. [#72]
+
+- When buyers reuse an earlier tender, KAI keeps the cited objective and asks what they want to change. A shorter citation lets the Ficha keep a long description in full. Unexpected turn failures now offer a retry. See [ADR 0186](docs/adr/0186-reuse-the-cited-objective.md). [#163]
+
+- KAI lists and copies a buyer's documents only when the filename contains the complete registered tender code. Matching ignores letter case and accepts separators such as hyphens and underscores. [#161]
+- On phones, buyers have larger touch targets for «Volver» and «Cerrar» in «Nueva licitación». Screen readers now announce the close button in Spanish. [#161]
+
+- The [browser PDF viewer](docs/adr/0193-full-tab-pdfs.md) fills the document tab in KAI and Bob. The filename stays in the tab label. Download and new-tab links remain in the conversation. [#110]
+
 - Buyers who reuse a tender in KAI can open the [original PDF](docs/adr/0184-pdf-source-for-reused-tenders.md) in the browser and edit the copy separately. Run `npm run db:migrate` before deploying. Earlier copies without a verified source keep their extracted text. [#110]
 
 - KAI opens administrative bases, technical bases and numbered annexes directly from the document tree when a historical PDF has an archive header or a saved page has a short source quote. [#14]
@@ -110,6 +129,8 @@
 - In Acciones urgentes, buyers now save or discard clause and tie-break edits before switching cards or tabs. If saving fails, the card keeps the text for retry. See [ADR 0176](docs/adr/0176-urgent-document-edit-lock.md). [#150]
 - Only one tab can use voice at a time in the same browser profile. Voice calls keep one microphone open across replies and pause it during typed turns. Ending the call or hiding the tab releases it. Click to start again when you return. If the open conversation is no longer available, the app offers a new chat before recording. [#72]
 - Switching accounts in another tab blocks voice activation and prevents a first message from creating a chat under the new account. Reopen the chat after switching accounts. [#72]
+
+- KAI and Bob keep your Borrador intact when you ask questions, quote instructions or request a chat reply by voice or text. A one-paragraph summary stays in chat. You can still replace quoted wording, request a separate edit or ask for an editable document from a PDF in the same message. In demo mode, «Resume mi borrador. Omite el PDF.» quotes only the draft. Bob can read an attached Oferta before you choose a Licitación. Choose one for advice on participating or to prepare a draft for an Oferta, even if you attach a PDF. [#148]
 
 - Bob shows missing company details in Spanish, keeps published Anexo numbers and displays the closing time in Santiago. The Oferta distinguishes missing prices from proposals and shows when both reviews are current. [#133]
 - Bob hides internal company keys in pending annex cells, submission blockers, and the work plan, including when column labels contain punctuation. Supplier notes, saved drafts, and reviews stay intact. [#143]
@@ -218,8 +239,14 @@
 [#145]: https://github.com/kairos-engineering/bob-platform/issues/145
 [#123]: https://github.com/kairos-engineering/bob-platform/issues/123
 [#127]: https://github.com/kairos-engineering/bob-platform/issues/127
+[#148]: https://github.com/kairos-engineering/bob-platform/issues/148
 [#142]: https://github.com/kairos-engineering/bob-platform/issues/142
 [#133]: https://github.com/kairos-engineering/bob-platform/issues/133
 [#150]: https://github.com/kairos-engineering/bob-platform/issues/150
 [#155]: https://github.com/kairos-engineering/bob-platform/issues/155
 [#156]: https://github.com/kairos-engineering/bob-platform/issues/156
+[#161]: https://github.com/kairos-engineering/bob-platform/issues/161
+[#163]: https://github.com/kairos-engineering/bob-platform/issues/163
+[#168]: https://github.com/kairos-engineering/bob-platform/issues/168
+[#171]: https://github.com/kairos-engineering/bob-platform/issues/171
+[#164]: https://github.com/kairos-engineering/bob-platform/issues/164

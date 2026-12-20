@@ -455,21 +455,6 @@
 .shell .reader > [data-slot="separator"] + * {
   margin-top: 24px;
 }
-.shell .reader.original .title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  margin-bottom: 12px;
-}
-.shell .reader.original .title h1 {
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.012em;
-  overflow-wrap: anywhere;
-}
 .shell .reader .body section {
   margin-top: 24px;
   scroll-margin-top: 24px;

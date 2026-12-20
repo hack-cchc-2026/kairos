@@ -29,6 +29,7 @@ import { OfferPanel } from "./offer";
 import { Editor } from "./editor";
 import { reviewable } from "./parts";
 import { OriginalPdf } from "./original";
+import { PublishedDocument } from "./published";
 import { Reader } from "./reader";
 import { sectionsOf, views, type Landing, type ViewTab } from "./shell";
 import { TechnicalReview } from "./technical-review";
@@ -97,6 +98,23 @@ const technical = (context: DocumentContext, document: WorkspaceDocument) => {
   );
 };
 
+function published(
+  { landing, turnPending, lock }: DocumentContext,
+  document: WorkspaceDocument,
+) {
+  const { view } = document;
+  if (view.kind !== "published" && view.kind !== "published-pdf") return null;
+  return (
+    <PublishedDocument
+      document={document}
+      view={view}
+      landing={landing}
+      paused={turnPending}
+      lock={lock}
+    />
+  );
+}
+
 type Entry = {
   // The tab's name, when the editor keeps one whatever the document's title.
   label: string | null;
@@ -162,18 +180,19 @@ const entries: Record<View["kind"], Entry> = {
   reader: { label: null, render: read },
   original: {
     label: null,
-    render: ({ thread, landing, visit }, document) =>
+    render: ({ thread, landing }, document) =>
       document.view.kind === "original" && (
         <OriginalPdf
           document={document}
           view={document.view}
           texts={thread.tender?.pages ?? {}}
           landing={landing}
-          open={(section) => visit({ document: document.id, section })}
         />
       ),
   },
   technical: { label: null, render: technical },
+  published: { label: null, render: published },
+  "published-pdf": { label: null, render: published },
   recovered: {
     label: null,
     render: ({ id, thread, lock, refresh }, document) =>
@@ -248,6 +267,11 @@ const viewTabs: Record<ViewTab, Tab> = {
   },
 };
 
+const fullPage = new Set<View["kind"]>(["draft", "published", "published-pdf"]);
+const fillsPane = (view: View) =>
+  fullPage.has(view.kind) || (view.kind === "original" && view.original !== null);
+
+
 // What the strip shows for a tab id, or null when nothing answers to it.
 export function tabOf(workspace: Workspace, id: string): Tab | null {
   const document = workspace.documents.find((d) => d.id === id);
@@ -259,7 +283,7 @@ export function tabOf(workspace: Workspace, id: string): Tab | null {
   return {
     title: label ?? document.title,
     icon: icons[document.icon],
-    framed: document.view.kind !== "draft",
+    framed: !fillsPane(document.view),
     render: (context) => render(context, document),
   };
 }

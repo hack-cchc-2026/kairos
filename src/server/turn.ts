@@ -6,7 +6,7 @@ import { RunTrace, publishTrace } from "./trace";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { profiles, type AgentProfile } from "../profile";
-import { type Emit, runTurn } from "./agent";
+import { type Emit, type Input, runTurn } from "./agent";
 import { verifySources, Problem, prepareFile, problemIn } from "./files";
 import {
   reserveScan,
@@ -21,7 +21,10 @@ import { session, type Viewer } from "./access";
 import { liveConfig, spendLimit, type Budget } from "./live";
 import { turnCostUsd } from "./paid";
 import { referenceDocuments } from "./reference-store";
-import { referenceCode } from "../tenders/reference-tenders";
+import {
+  referenceCode,
+  type ReferenceCode,
+} from "../tenders/reference-tenders";
 import { priorRequest } from "../tenders/prior-case";
 
 async function parse(
@@ -194,7 +197,7 @@ function stream(
             problemIn(error) ??
             new Problem(
               500,
-              "No se pudo completar el turno. Revisa la configuración.",
+              "No se pudo completar el turno. Vuelve a intentarlo.",
             );
           trace.errorCode = problem.code;
           await fail(turn.run.id, spent(trace, settings), trace.errorCode);
@@ -225,6 +228,17 @@ function requestedCase(viewer: Viewer, uploads: number, text: string) {
   if (viewer.agent === "kai" && uploads === 0) return priorRequest(text);
 }
 
+function recovery(
+  turn: Awaited<ReturnType<typeof admit>>,
+  reference: ReferenceCode | null,
+  uploads: number,
+): Input["recovered"] {
+  if (turn.duplicate) return;
+  if (turn.recovered) return { by: "wording" };
+  if (reference && uploads === 0 && turn.message.position === 1)
+    return { by: "choice", code: reference };
+}
+
 export async function admitRequest(req: Request, id: string, viewer: Viewer) {
   const profile = profiles[viewer.agent];
   const { files, reference, ...input } = await parse(req, profile, id);
@@ -253,6 +267,7 @@ export async function admitRequest(req: Request, id: string, viewer: Viewer) {
   );
   return {
     ...turn,
+    recovered: recovery(turn, reference, files.length),
     settings,
     storage,
     uploads: deferred ? files : [],

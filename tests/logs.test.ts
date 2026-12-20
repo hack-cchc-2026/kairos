@@ -161,7 +161,10 @@ it("relates a safe OCR diagnostic to the failed trace and its single turn log", 
   );
   expect(sink.captureAi).toHaveBeenCalledWith(
     expect.objectContaining({
-      properties: expect.objectContaining({ error_code: "OCR_PARSE_HTTP_429" }),
+      properties: expect.objectContaining({
+        error_code: "OCR_PARSE_HTTP_429",
+        $ai_error: "OCR_PARSE_HTTP_429",
+      }),
     }),
   );
 });

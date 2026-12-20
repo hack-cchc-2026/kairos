@@ -2,14 +2,12 @@ import "dotenv/config";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readTender } from "../src/profile/kai/tender";
 import { noPaidCalls } from "../src/profile/schemas";
-import { auth } from "../src/auth";
 import { db } from "../src/server/db";
-import { conversations } from "../src/server/schema";
 import { admit, complete, readThread } from "../src/server/store";
-import { start } from "../src/server/turn";
-import { viewerOf, type Viewer } from "../src/server/access";
+import type { Viewer } from "../src/server/access";
 import { editReview } from "../src/server/tender-store";
 import type { Role } from "../src/shared/agents";
+import { chat, completeTurn, session } from "./turn-setup";
 
 beforeEach(() => {
   vi.stubEnv("AGENT_MODE", "demo");
@@ -19,31 +17,6 @@ afterAll(() => db.$client.end());
 
 const request =
   "Prepara una nueva licitación con base a la anterior de limpieza de quebradas, con anexos editables";
-
-async function session(role: Role) {
-  const { headers, response } = await auth.api.signUpEmail({
-    returnHeaders: true,
-    body: {
-      role,
-      email: crypto.randomUUID() + "@example.invalid",
-      name: "Test",
-      password: crypto.randomUUID(),
-    },
-  });
-  const cookie = headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  return { viewer: viewerOf(response.user), cookie };
-}
-
-async function chat(viewer: Viewer) {
-  const [row] = await db
-    .insert(conversations)
-    .values({ userId: viewer.userId })
-    .returning();
-  return row.id;
-}
 
 async function seed(viewer: Viewer, subject: string) {
   const source = await chat(viewer);
@@ -89,15 +62,7 @@ async function reuse(role: Role, subject = "Quebradas", text = request) {
     body,
     headers: { cookie, "content-length": "1000" },
   });
-  const jobs: Promise<void>[] = [];
-  const response = await start(req, id, viewer, {
-    after: (job) => {
-      jobs.push(job());
-    },
-    publishTrace: async () => {},
-  });
-  expect(await response.text()).toContain("event: completed");
-  await Promise.all(jobs);
+  await completeTurn(req, id, viewer);
   return { source, id, ownerId: viewer.userId, thread: await readThread(id) };
 }
 
@@ -176,5 +141,18 @@ it("shows KAI the buyer’s changes without repeating the entire archive in read
   );
   expect((await readThread(id)).tender?.review?.blocks).toHaveLength(
     review.blocks.length,
+  );
+});
+
+it("finishes the turn when a previous service description exceeds the citation limit", async () => {
+  const description = "Limpieza y retiro de material de las quebradas. "
+    .repeat(13)
+    .trim();
+  const subject = "Quebradas. Descripción del servicio: «" + description + "».";
+  const { thread } = await reuse("buyer", subject);
+  expect(thread.status).toBe("completed");
+  const lines = thread.tender?.review?.blocks.map((b) => b.current);
+  expect(lines?.join("").replaceAll(" ", "")).toContain(
+    description.replaceAll(" ", ""),
   );
 });

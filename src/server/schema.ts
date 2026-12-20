@@ -371,3 +371,48 @@ export const offerHistory = bob.table(
     ),
   ],
 );
+
+export const publishedDocuments = bob.table(
+  "published_documents",
+  {
+    attachmentId: uuid("attachment_id")
+      .primaryKey()
+      .references(() => attachments.id, { onDelete: "restrict" }),
+    title: text().notNull(),
+    section: text({ enum: ["bases", "annexes"] }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    check(
+      "published_document_section",
+      sql`${t.section} in ('bases','annexes')`,
+    ),
+    check(
+      "published_document_title",
+      sql`btrim(${t.title}) <> '' and char_length(${t.title}) <= 180`,
+    ),
+  ],
+);
+
+export const workingCopyRevisions = bob.table(
+  "working_copy_revisions",
+  {
+    attachmentId: uuid("attachment_id").notNull(),
+    revision: integer().notNull(),
+    document: jsonb().$type<UniverBody>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.attachmentId, t.revision] }),
+    foreignKey({
+      name: "working_copy_revisions_document_fk",
+      columns: [t.attachmentId],
+      foreignColumns: [publishedDocuments.attachmentId],
+    }).onDelete("restrict"),
+    check("working_copy_revision", sql`${t.revision} > 0`),
+  ],
+);

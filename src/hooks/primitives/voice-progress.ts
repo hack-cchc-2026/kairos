@@ -1,3 +1,4 @@
+import type { VoiceContext } from "@/shared/voice";
 import { progressLabel } from "@/app/chat/progress";
 import { voiceSummary } from "@/shared/voice";
 import type { createVoiceAudio } from "./voice-audio";
@@ -21,7 +22,14 @@ const conversationOnly =
 const statusQuestion =
   /^(como (vas|vamos|va|va eso|va todo|vas con eso)|en que (estas|vas)|que estas haciendo|que haces|cuanto (falta|queda)|hay (avances|novedades)|ya (terminaste|esta)|sigues (ahi )?trabajando)$/;
 
-function smallTalk(text: string, pending: boolean) {
+const identityQuestion =
+  /^(?:(?:de|sobre) (?:que|cual) licitacion (?:estamos hablando|hablamos)|(?:en|con) que licitacion (?:estamos|trabajamos|estamos trabajando)|cual es la licitacion(?: actual| abierta)?|como se llama (?:esta|la) licitacion|que licitacion (?:es|es esta|estamos viendo))$/;
+
+function staysInCall(
+  text: string,
+  pending: boolean,
+  canIdentifyTender: boolean,
+) {
   const phrase = text
     .toLowerCase()
     .normalize("NFD")
@@ -30,7 +38,9 @@ function smallTalk(text: string, pending: boolean) {
     .replace(/^hola (bob|kai) /, "hola ")
     .replace(/^(bob|kai)\s+|\s+(bob|kai)$/g, "");
   return (
-    conversationOnly.test(phrase) || (pending && statusQuestion.test(phrase))
+    conversationOnly.test(phrase) ||
+    (pending && statusQuestion.test(phrase)) ||
+    (canIdentifyTender && identityQuestion.test(phrase))
   );
 }
 
@@ -107,6 +117,7 @@ export function openVoiceDialog(
   let quietAfter = 0;
   let turn: ReturnType<typeof followTurn> | undefined;
   let pendingSummary: ReturnType<typeof setTimeout> | undefined;
+  let shared: VoiceContext | null = null;
 
   function display() {
     if (paused) return ports.show("paused");
@@ -172,7 +183,7 @@ export function openVoiceDialog(
     if (words.startsWith(marker)) return;
     turn?.contact();
     quietAfter = Date.now() + 1200;
-    if (smallTalk(words, !!turn)) return;
+    if (staysInCall(words, !!turn, shared?.canIdentifyTender ?? false)) return;
     waiting.push(words);
     if (turn)
       channel.context(
@@ -185,11 +196,11 @@ export function openVoiceDialog(
   const channel = ports.open(url, {
     ready() {
       if (signal.aborted) return;
-      ports.ready();
       channel.context(
         marker +
-          " El chat recibe las solicitudes de trabajo. Tú llevas la conversación. Espera el resultado guardado antes de responder sobre los documentos.",
+          " El chat recibe las solicitudes de trabajo. Tú llevas la conversación. Identifica la licitación con los datos disponibles de inmediato. Espera el resultado guardado para confirmar hallazgos de los documentos.",
       );
+      ports.ready();
       display();
     },
     transcript,
@@ -219,6 +230,11 @@ export function openVoiceDialog(
   );
 
   return {
+    setContext(context: VoiceContext | null) {
+      if (signal.aborted || context?.text === shared?.text) return;
+      shared = context;
+      if (context) channel.context(marker + " " + context.text);
+    },
     setDisabled(disabled: boolean) {
       if (turn || paused === disabled) return;
       paused = disabled;

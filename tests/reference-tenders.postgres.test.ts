@@ -98,6 +98,42 @@ it("lists nothing for an account that never loaded the tender", async () => {
   expect(await listReferenceTenders(other.id)).toEqual([]);
 });
 
+it("lists and copies only complete codes, ignoring case and filename separators", async () => {
+  const owner = person("buyer");
+  await db.insert(user).values(owner);
+  const target = {
+    ownerId: owner.id,
+    conversationId: await chat(owner.id),
+    code,
+  } satisfies Parameters<typeof referenceDocuments>[0];
+  await loaded(
+    owner.id,
+    ["12345-96-LR26", "A2345-96-LR26", "2345-96-LR260", "2345-96-LR26A"].map(
+      (other) => ({ name: `Bases-${other}.pdf`, pages: ["Otra licitación"] }),
+    ),
+  );
+
+  expect(await listReferenceTenders(owner.id)).toEqual([]);
+  expect(await referenceDocuments(target)).toEqual([]);
+
+  const matching = [
+    bases,
+    { name: "Anexo_2345-96-lr26_final.pdf", pages: ["Anexo"] },
+    { name: "Acta (2345-96-LR26).pdf", pages: ["Acta"] },
+    { name: "2345-96-LR26.pdf", pages: ["Ficha"] },
+  ];
+  await loaded(owner.id, matching);
+
+  const [listed] = await listReferenceTenders(owner.id);
+  expect(listed.documents.sort(byName)).toEqual(
+    matching
+      .map(({ name, pages }) => ({ name, pages: pages.length }))
+      .sort(byName),
+  );
+  const copied = await referenceDocuments(target);
+  expect(copied.sort(byName)).toMatchObject(matching.sort(byName));
+});
+
 it("copies the pages of every document into the new conversation's first turn", async () => {
   const owner = person("buyer");
   await db.insert(user).values(owner);

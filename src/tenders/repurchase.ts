@@ -85,10 +85,11 @@ export const startWork = (): Work => ({
   warnings: [],
 });
 
-export function interview(state: Work) {
+export function interview(state: Work, previousObjective?: string) {
   if (state.materialsOnly) return { closed: true, pending: [] };
+  const known = { objective: previousObjective, ...state.answers };
   const pending = interviewQuestions.filter(
-    ({ key }) => state.answers[key] === undefined,
+    ({ key }) => known[key] === undefined,
   );
   return { closed: state.asked && pending.length <= 2, pending };
 }
@@ -166,7 +167,11 @@ function historyLabel(quote: string, today: string) {
   if (/visita/i.test(quote) && datesIn(quote).some((d) => d.value < today))
     return "Visita vencida";
 }
-export function reviewView(state: Work, today: string) {
+export function reviewView(
+  state: Work,
+  today: string,
+  data: TenderDocument = {},
+) {
   const context = state.blocks.map((b) => b.source.quote).join("\n");
   const blocks = state.blocks.map((b) => ({
     ...b,
@@ -177,7 +182,13 @@ export function reviewView(state: Work, today: string) {
       status: b.decisions.find((d) => d.id === note.id)?.status,
     })),
   }));
-  return { ...state, blocks, interview: interview(state) };
+  const previousObjective = citedObjective(data)?.value;
+  return {
+    ...state,
+    blocks,
+    previousObjective,
+    interview: interview(state, previousObjective),
+  };
 }
 export type ReviewView = ReturnType<typeof reviewView>;
 function decide(b: Block, d: z.infer<typeof decision>, context: string) {
@@ -258,9 +269,27 @@ function serviceOf(need?: Need) {
   return need?.changes.find((change) => change.dimension === "scope")?.value;
 }
 
-function requirementOf(a: Work["answers"], need?: Need) {
+function citedObjective(data: TenderDocument) {
+  const source = data.sources?.["requirement.objective"];
+  const value = text.safeParse(data.requirement?.objective);
+  if (source && value.success) return { source, value: value.data };
+}
+
+function requirementOf(a: Work["answers"], data: TenderDocument, need?: Need) {
+  const previous = a.objective ? undefined : citedObjective(data);
+  const sources: NonNullable<TenderDocument["sources"]> = {};
+  if (previous) sources["requirement.objective"] = previous.source;
+  return { sources, requirement: requirementValues(a, previous?.value, need) };
+}
+
+function requirementValues(
+  a: Work["answers"],
+  previous: string | undefined,
+  need?: Need,
+) {
   return {
-    objective: a.objective ?? pendingFor("requester", "Define el objetivo."),
+    objective:
+      a.objective ?? previous ?? pendingFor("requester", "Define el objetivo."),
     scope: scopeOf(a, serviceOf(need)),
     exclusions: exclusions(a.removal, need?.exclusions ?? []),
   };
@@ -283,15 +312,16 @@ export function project(
   if (state.materialsOnly) return data;
   const { rows, sources } = rowsOf(state.blocks);
   const retained = retainedSources(data, rows.length > 0);
+  const selected = requirementOf(state.answers, data, need);
   const next = {
     ...data,
-    requirement: requirementOf(state.answers, need),
+    requirement: selected.requirement,
     budget: {
       available:
         state.answers.budget ??
         pendingFor("finance", "Define el presupuesto disponible."),
     },
-    sources: { ...retained, ...sources },
+    sources: { ...retained, ...selected.sources, ...sources },
   };
   if (rows.length) next.items = rows;
   return next;

@@ -157,7 +157,9 @@ it("uses only the time remaining on the saved deadline after admission", async (
 it("does not start work on an expired turn", async () => {
   vi.setSystemTime(15000);
   const response = await start(turn("abcd", []), "id", viewer);
-  expect(await response.text()).toContain("event: failed");
+  const events = await response.text();
+  expect(events).toContain("event: failed");
+  expect(events).toContain("Se agotó el tiempo del turno.");
   expect(fail).toHaveBeenCalledWith(
     "run",
     {
@@ -168,6 +170,17 @@ it("does not start work on an expired turn", async () => {
   );
   expect(context).not.toHaveBeenCalled();
   expect(runTurn).not.toHaveBeenCalled();
+});
+it("offers a retry without guessing the cause of an unexpected turn failure", async () => {
+  vi.mocked(runTurn).mockRejectedValueOnce(new Error("Internal detail"));
+  const response = await start(turn("abcd", []), "id", viewer);
+  const events = await response.text();
+  expect(events).toContain("event: failed");
+  expect(events).toContain(
+    "No se pudo completar el turno. Vuelve a intentarlo.",
+  );
+  expect(events).not.toMatch(/configuración|Internal detail/);
+  expect(complete).not.toHaveBeenCalled();
 });
 it("keeps an admitted turn running and reports its outcome once after the browser disconnects", async () => {
   const loading = Promise.withResolvers<Awaited<ReturnType<typeof context>>>();

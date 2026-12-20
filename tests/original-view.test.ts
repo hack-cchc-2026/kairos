@@ -56,16 +56,17 @@ const textOnly = [
 ];
 
 describe("an uploaded PDF whose original was kept", () => {
-  it("shows the original in the document pane at its cited page", () => {
+  it("fills its tab with the original alone, edge to edge, at its cited page", () => {
     const { tab, markup } = render(kept("Anterior.pdf"));
 
     expect(tab.title).toBe("Anterior.pdf");
+    expect(tab.framed).toBe(false);
+    expect(markup).toMatch(/^<iframe[^>]*><\/iframe>$/);
     expect(markup).toMatch(/<iframe[^>]*title="PDF original: Anterior\.pdf"/);
     expect(markup).toContain(
       `src="${original}/view#page=2&amp;navpanes=0&amp;view=FitH"`,
     );
     expect(markup).toContain(`id="${id}/page-2"`);
-    expect(markup).toContain("1 página citada · Solo lectura");
   });
 
   it("reaches the original by the attachment's id, never by the file's name", () => {
@@ -75,43 +76,6 @@ describe("an uploaded PDF whose original was kept", () => {
       `src="${original}/view#page=2&amp;navpanes=0&amp;view=FitH"`,
     );
     expect(markup).not.toContain("Nombre nuevo");
-  });
-
-  it("offers the download and a new tab for browsers that cannot show a PDF inside the page", () => {
-    const { markup } = render(kept("Anterior.pdf"));
-
-    expect(markup).toMatch(
-      new RegExp(
-        `<a[^>]*download=""[^>]*href="${original}"[^>]*>Descargar original</a>`,
-      ),
-    );
-    expect(markup).toMatch(
-      new RegExp(
-        `<a[^>]*href="${original}/view#page=2"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Abrir en una pestaña nueva</a>`,
-      ),
-    );
-  });
-
-  it("puts the viewer right under a compact title and its links, with the cited pages after it", () => {
-    const { markup } = render(kept("Anterior.pdf"));
-    const at = (text: string) => markup.indexOf(text);
-
-    expect(markup).not.toContain('data-slot="separator"');
-    expect(markup).toContain('class="reader original"');
-    expect(at("<h1>Anterior.pdf</h1>")).toBeGreaterThan(-1);
-    expect(at("<h1>")).toBeLessThan(at("Descargar original"));
-    expect(at("Descargar original")).toBeLessThan(
-      at("Abrir en una pestaña nueva"),
-    );
-    expect(at("Abrir en una pestaña nueva")).toBeLessThan(at("<iframe"));
-    expect(at("<iframe")).toBeLessThan(at("Ir a la página 2"));
-  });
-
-  it("lists each cited page with a button to it and the Citas that open its text", () => {
-    const { markup } = render(kept("Anterior.pdf"));
-
-    expect(markup).toMatch(/<button[^>]*>Ir a la página 2<\/button>/);
-    expect(markup).toMatch(/<button[^>]*>.*Anterior\.pdf.*· pág\. 2/);
   });
 });
 
@@ -129,8 +93,6 @@ describe("a link to a page of the original", () => {
       `src="${original}/view#page=3&amp;navpanes=0&amp;view=FitH"`,
     );
     expect(markup).toContain(`id="${id}/page-3"`);
-    expect(markup).toMatch(/<button[^>]*>Ir a la página 2<\/button>/);
-    expect(markup).toMatch(/<button[^>]*>Ir a la página 3<\/button>/);
   });
 
   it("opens the first cited page when the link was for another document or no cited page", () => {
@@ -157,27 +119,23 @@ describe("a PDF copied from an earlier chat", () => {
   ];
   const earlier = "/api/conversations/earlier-chat/originals/earlier-upload";
 
-  it("shows the earlier upload at the copy's cited page, with its download and new tab", () => {
-    const { markup } = render(copied);
+  it("fills its tab with the earlier upload alone at the copy's cited page", () => {
+    const { tab, markup } = render(copied);
 
+    expect(tab.framed).toBe(false);
+    expect(markup).toMatch(/^<iframe[^>]*><\/iframe>$/);
     expect(markup).toContain(
       `src="${earlier}/view#page=2&amp;navpanes=0&amp;view=FitH"`,
     );
     expect(markup).toContain(`id="${id}/page-2"`);
-    expect(markup).toMatch(
-      new RegExp(`<a[^>]*download=""[^>]*href="${earlier}"[^>]*>`),
-    );
-    expect(markup).toMatch(
-      new RegExp(`<a[^>]*href="${earlier}/view#page=2"[^>]*target="_blank"`),
-    );
-    expect(markup).not.toContain("no se conservó");
   });
 });
 
 describe("an uploaded PDF whose original was not kept", () => {
-  it("says so plainly and shows the text of the cited pages instead", () => {
-    const { markup } = render(textOnly);
+  it("says so plainly and shows the text of the cited pages on a framed page", () => {
+    const { tab, markup } = render(textOnly);
 
+    expect(tab.framed).toBe(true);
     expect(markup).not.toContain("<iframe");
     expect(markup).not.toContain("Descargar original");
     expect(markup).toContain(

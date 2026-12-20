@@ -1,0 +1,2 @@
+ALTER TABLE "bob"."published_documents" ADD COLUMN "section" text;--> statement-breakpoint
+ALTER TABLE "bob"."published_documents" ADD CONSTRAINT "published_document_section" CHECK ("bob"."published_documents"."section" in ('bases','annexes'));

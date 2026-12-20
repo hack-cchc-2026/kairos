@@ -675,24 +675,7 @@ function lastReview({ findings }: TenderDocument) {
   return { blocking, warnings: findings.length - blocking };
 }
 
-export async function readFicha(conversationId: string): Promise<Ficha | null> {
-  const [row] = await db
-    .select({ tender: tenders })
-    .from(tenders)
-    .innerJoin(
-      conversations,
-      and(
-        eq(conversations.id, tenders.conversationId),
-        eq(conversations.userId, tenders.ownerId),
-      ),
-    )
-    .where(eq(tenders.conversationId, conversationId));
-
-  if (!row) return null;
-
-  const current = parseStored(row.tender);
-  const { status, data } = current;
-  const need = storedNeed(row.tender.need);
+async function fichaSources(conversationId: string, data: TenderDocument) {
   const cited = Object.entries(data.sources ?? {});
   const files = await citedPages(
     conversationId,
@@ -716,6 +699,40 @@ export async function readFicha(conversationId: string): Promise<Ficha | null> {
     texts[pageKey(source)] = page.text;
   }
 
+  return { sources, texts, files };
+}
+
+function reviewFor(
+  need: Need | null,
+  data: TenderDocument,
+  sources: Ficha["sources"],
+) {
+  if (!need?.work) return;
+  return reviewView(need.work, today(), {
+    requirement: data.requirement,
+    sources,
+  });
+}
+
+export async function readFicha(conversationId: string): Promise<Ficha | null> {
+  const [row] = await db
+    .select({ tender: tenders })
+    .from(tenders)
+    .innerJoin(
+      conversations,
+      and(
+        eq(conversations.id, tenders.conversationId),
+        eq(conversations.userId, tenders.ownerId),
+      ),
+    )
+    .where(eq(tenders.conversationId, conversationId));
+
+  if (!row) return null;
+
+  const current = parseStored(row.tender);
+  const { status, data } = current;
+  const need = storedNeed(row.tender.need);
+  const { sources, texts, files } = await fichaSources(conversationId, data);
   const amountReview = {
     conversationId,
     ...(await finalReview(current, need)),
@@ -737,7 +754,7 @@ export async function readFicha(conversationId: string): Promise<Ficha | null> {
     sources,
     pages: texts,
     confirmed: confirmedAmounts(data, need),
-    review: need?.work ? reviewView(need.work, today()) : undefined,
+    review: reviewFor(need, data, sources),
     amountReview,
     actions:
       status === "draft" ? urgentActions(data, amountReview, new Date()) : [],

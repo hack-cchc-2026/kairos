@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { TenderDocument, TenderStatus } from "../tenders/schema";
 import { univerBody } from "./univer";
+export const maxQuote = 500;
 export const citation = z.object({
   attachmentId: z.string(),
   page: z.number().int().positive(),
-  quote: z.string().trim().min(1).max(500),
+  quote: z.string().trim().min(1).max(maxQuote),
 });
 export const draft = z.strictObject({
   title: z.string().trim().min(1).max(180),
@@ -100,6 +101,7 @@ export type PdfSource = {
 };
 export type Thread = {
   needRegistered?: boolean;
+  previousTenderCode?: string;
   historicalAmounts?: { total: number; remaining: number };
   title: string;
   summary: string;
@@ -113,6 +115,8 @@ export type Thread = {
     pdfSource?: PdfSource;
     processed?: boolean;
     processing?: boolean;
+    publishedTitle?: string | null;
+    publishedSection?: "bases" | "annexes" | null;
   }[];
   status: string | null;
   tender: Ficha | null;

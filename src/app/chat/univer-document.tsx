@@ -4,6 +4,7 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
+  useState,
   useSyncExternalStore,
   type RefObject,
 } from "react";
@@ -45,12 +46,17 @@ const useDark = () =>
 export default function UniverDocument({
   document: body,
   readerRef,
+  label = "Editor del Borrador",
+  readOnly,
   onEdit,
 }: {
   document: UniverBody;
   readerRef: DocumentReader;
+  label?: string;
+  readOnly?: boolean;
   onEdit: () => void;
 }) {
+  const [failed, setFailed] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const dark = useDark();
   const opensDark = useEffectEvent(() => dark);
@@ -69,9 +75,9 @@ export default function UniverDocument({
           UniverDocsCorePreset({
             container,
             header: true,
-            toolbar: true,
+            toolbar: !readOnly,
             footer: false,
-            contextMenu: true,
+            contextMenu: !readOnly,
             disableAutoFocus: true,
             menu: unsupported,
           }),
@@ -90,10 +96,15 @@ export default function UniverDocument({
           marginRight: 16,
         },
       });
+      if (readOnly)
+        void doc
+          .getPermission()
+          .setReadOnly()
+          .catch(() => setFailed(true));
       const changes = univerAPI.addEvent(
         univerAPI.Event.CommandExecuted,
         (command) => {
-          if (command.id === RichTextEditingMutation.id) edited();
+          if (!readOnly && command.id === RichTextEditingMutation.id) edited();
         },
       );
       readerRef.current = () => doc.getBody();
@@ -117,11 +128,13 @@ export default function UniverDocument({
       visible.disconnect();
       dispose?.();
     };
-  }, [body, readerRef]);
+  }, [body, readerRef, readOnly]);
+  if (failed)
+    return <p role="alert">No se pudo abrir la copia en modo de lectura.</p>;
   return (
     <div
       role="region"
-      aria-label="Editor del Borrador"
+      aria-label={label}
       className="size-full min-h-0 min-w-0 overflow-hidden"
       ref={host}
     />

@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Artifact } from "@/shared/contracts";
+import { workingCopyBody } from "@/shared/working-copy";
 import { univerBody } from "@/shared/univer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,9 @@ type Props = {
   base: Artifact;
   turnPending: boolean;
   id: string;
+  workingCopy?: boolean;
+  label?: string;
+  readOnly?: boolean;
   saved: (artifact: Artifact) => void;
   lock: (value: boolean) => void;
 };
@@ -23,27 +27,45 @@ function warnBeforeLeaving(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
+const bodySchema = (workingCopy?: boolean) =>
+  workingCopy ? workingCopyBody : univerBody;
+
+export function readBody(reader: DocumentReader, workingCopy?: boolean) {
+  const body = bodySchema(workingCopy).safeParse(reader.current?.());
+  if (!body.success)
+    throw new Error(
+      "No se pudo guardar este contenido. Revisa el formato y quita las tablas o imágenes que hayas pegado.",
+    );
+  return body.data;
+}
+
 async function saveDocument(
   id: string,
   { documentId, title }: Artifact,
   reader: DocumentReader,
   baseRevision: number,
+  workingCopy?: boolean,
 ) {
-  const body = univerBody.safeParse(reader.current?.());
-  if (!body.success)
-    throw new Error(
-      "No se pudo guardar este contenido. Revisa el formato y quita las tablas o imágenes que hayas pegado.",
+  const document = readBody(reader, workingCopy);
+  if (workingCopy) {
+    const response = await checked(
+      api.conversations[":id"]["working-copies"][":attachmentId"].$put({
+        param: { id, attachmentId: documentId },
+        json: { document, baseRevision },
+      }),
     );
+    return response.json();
+  }
   const response = await checked(
     api.conversations[":id"].artifacts[":documentId"].revisions.$post({
       param: { id, documentId },
-      json: { title, document: body.data, baseRevision },
+      json: { title, document, baseRevision },
     }),
   );
   return response.json();
 }
 
-function useDocumentSave({ id, base, saved, lock }: Props) {
+function useDocumentSave({ id, base, saved, lock, workingCopy }: Props) {
   const reader: DocumentReader = useRef(null);
   const queue = useRef<ReturnType<typeof autosave> | null>(null);
   const [error, setError] = useState("");
@@ -51,7 +73,8 @@ function useDocumentSave({ id, base, saved, lock }: Props) {
   useEffect(() => {
     const saving = autosave({
       revision: base.revision,
-      write: (revision) => saveDocument(id, base, reader, revision),
+      write: (revision) =>
+        saveDocument(id, base, reader, revision, workingCopy),
       lock(dirty) {
         if (dirty) window.addEventListener("beforeunload", warnBeforeLeaving);
         else window.removeEventListener("beforeunload", warnBeforeLeaving);
@@ -67,13 +90,15 @@ function useDocumentSave({ id, base, saved, lock }: Props) {
       window.removeEventListener("beforeunload", warnBeforeLeaving);
       lock(false);
     };
-  }, [id, base, lock]);
+  }, [id, base, lock, workingCopy]);
   return { reader, queue, error };
 }
 
 function DocumentSession(props: Props) {
   const { reader, queue, error } = useDocumentSave(props);
-  const [content] = useState(() => univerBody.safeParse(props.base.document));
+  const [content] = useState(() =>
+    bodySchema(props.workingCopy).safeParse(props.base.document),
+  );
   if (!content.success)
     return (
       <Alert variant="destructive">
@@ -91,6 +116,8 @@ function DocumentSession(props: Props) {
       <UniverDocument
         document={content.data}
         readerRef={reader}
+        readOnly={props.readOnly}
+        label={props.label}
         onEdit={() => queue.current?.edit()}
       />
       {error && (

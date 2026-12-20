@@ -200,6 +200,8 @@ Descarga los ejemplos de [KAI](examples/workspaces/Kai.html) y [Bob](examples/wo
 
 El **modo de prueba** (`AGENT_MODE=demo`) usa respuestas programadas y permite recorrer el flujo por texto sin claves de servicios externos. El **modo en vivo** (`AGENT_MODE=live`) ejecuta las instrucciones de los agentes con un modelo real. La voz y la lectura de escaneos requieren servicios adicionales.
 
+En modo de prueba, adjunta un PDF con texto y pide «Crea un documento editable». Edita y guarda el **Borrador**. Luego pide «Resume el adjunto» y comprueba que la respuesta incluye la fuente y mantiene intacta tu versión.
+
 <a name="run-locally"></a>
 
 ### 9.1 Preparar el entorno local
@@ -417,6 +419,10 @@ Elige **Hablar con KAI** o **Hablar con Bob** y autoriza el micrófono. La ruta 
 - **Transcripción y lectura.** Configura `ELEVENLABS_API_KEY` y deja vacíos ambos identificadores de agente. Scribe Realtime pausa la escucha mientras el agente trabaja y durante la reproducción.
 - **Conversación con Realtime Mini.** Configura además `ELEVENLABS_KAI_REALTIME_AGENT_ID` para [KAI](agent_configs/kai.json) y `ELEVENLABS_REALTIME_AGENT_ID` para [Bob](agent_configs/bob.json). Deben ser agentes privados distintos. Puedes interrumpir, consultar el avance o dejar otra instrucción en espera mientras se completa la anterior.
 
+KAI usa la misma voz y los mismos parámetros de síntesis que Bob. Actualiza el perfil privado de KAI en ElevenLabs sin cambiar su identificador. Si preguntas de qué licitación están hablando, KAI puede responder en la llamada con el nombre de la ficha o el tema del borrador guiado mientras el chat trabaja.
+
+Al iniciar la llamada, ElevenLabs recibe [datos de la licitación abierta](docs/adr/0191-voice-in-the-open-tender.md) cuando están disponibles. Incluyen el nombre, la institución compradora, la etapa y la próxima acción. KAI distingue la licitación anterior por su código y, si figura en el catálogo, su nombre. Bob usa la licitación publicada de la oferta. Estos datos se actualizan durante la llamada.
+
 El chat conserva las solicitudes de trabajo y las respuestas. En el modo conversacional, ElevenLabs procesa audio, etiquetas de actividad y un extracto de la respuesta que puede incluir texto de documentos. La voz tiene un costo separado, incluso en modo de prueba. Consulta el [diseño de la llamada](docs/adr/0178-voice-during-a-turn.md) y verifica los perfiles configurados con `node --test tests/voice-profile.mjs`.
 
 <a name="compare-previous-offers"></a>
@@ -483,7 +489,20 @@ La demo lee TXT en UTF-8 y PDF con capa de texto. Por defecto conserva el texto 
 
 Para conservar los originales nuevos, configura `OBJECT_STORAGE_PROVIDER=s3`, `BUCKET`, `ENDPOINT` con HTTPS, `REGION`, `ACCESS_KEY_ID` y `SECRET_ACCESS_KEY` en un almacenamiento privado. Una configuración incompleta impide la carga. Si el archivo se cargó antes de activar el almacenamiento, solo podrás consultar su texto.
 
-Abre el PDF desde **Antecedentes** en KAI o **Mi oferta** en Bob. En una Licitación reutilizada, el nombre del PDF abre el original y otra entrada abre la copia editable. Para volver a procesar el archivo, regresa a la conversación de origen. El [visor privado](docs/adr/0115-view-original-pdfs.md) y el [acceso desde una copia](docs/adr/0184-pdf-source-for-reused-tenders.md) comprueban los permisos. Si el navegador no muestra el PDF, usa **Descargar original**. Volver a procesar un documento puede generar otro cobro.
+Abre el PDF desde **Antecedentes** en KAI o **Mi oferta** en Bob. El [visor del navegador](docs/adr/0193-full-tab-pdfs.md) ocupa toda la pestaña. Al seguir una cita, se abre la página correspondiente. En una Licitación reutilizada, el nombre del PDF abre el original y otra entrada abre la copia editable. Para volver a procesar el archivo, regresa a la conversación de origen. El [visor privado](docs/adr/0115-view-original-pdfs.md) y el [acceso desde una copia](docs/adr/0184-pdf-source-for-reused-tenders.md) comprueban los permisos. Si el navegador no muestra el PDF, usa **Ver original** o **Descargar original** junto al archivo en la conversación. Volver a procesar un documento puede generar otro cobro.
+
+<a name="register-published-documents-in-bob"></a>
+
+#### Registrar documentos publicados en Bob
+
+Después de aplicar las migraciones 0021 y 0022, identifica los archivos que publicó el comprador. Omite los respaldos privados de la empresa. Bob usa los originales y las páginas ya importadas en la conversación del proveedor.
+
+1. Prepara un manifiesto JSON privado con `conversationId`, `offerId`, `tenderId`, el `requestId` de la importación y un arreglo `documents`. Cada entrada debe incluir `attachmentId`, un título breve en `title`, el resumen SHA-256 del original en minúsculas en `originalSha256` y el número de páginas en `pageCount`.
+2. Usa `section` con el valor `bases` para el único PDF oficial de las Bases y `annexes` para los formularios. Omite el campo en los demás documentos. Mantén el manifiesto fuera del repositorio y de los registros.
+3. Ejecuta `node_modules/.bin/tsx scripts/register-publications.ts < manifest.json` en el servicio de destino y verifica la cantidad registrada. Si un archivo no coincide, se revierte el lote. Repetir el mismo registro conserva las ediciones.
+4. Entra a la licitación como proveedor. **Bases** abre el PDF original. Cada copia de **Documentos publicados** abre en Univer y se guarda automáticamente. El proveedor completa las respuestas y precios definitivos en **Oferta**.
+
+Consulta la [decisión 0189](docs/adr/0189-bob-working-copies.md) para revisar los permisos y el historial de versiones.
 
 <a name="diagnose-a-failed-scan"></a>
 

@@ -345,7 +345,7 @@ export type Reconstruction = {
 
 export const tenderCode = /\b\d+-\d+-[A-Z][A-Z\d]\d{2}\b/;
 
-const wholeCode = new RegExp("^" + tenderCode.source + "$");
+export const wholeCode = new RegExp("^" + tenderCode.source + "$");
 
 const dash = "[\\p{Pd}\\u2212]";
 

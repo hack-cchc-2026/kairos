@@ -244,3 +244,20 @@ export function checkSubmit(
   if (issues.length > 0)
     throw new Rejected(422, "La oferta no se puede enviar.", issues);
 }
+
+export function nextCopyRevision(
+  status: OfferStatus,
+  current: number,
+  baseRevision: number,
+) {
+  if (status === "submitted")
+    throw new Rejected(409, "La oferta ya fue enviada. Su copia no cambia.");
+
+  if (baseRevision !== current)
+    throw new Rejected(
+      409,
+      "La copia cambió desde que la abriste. Copia lo que escribiste y recarga para ver la versión guardada.",
+    );
+
+  return current + 1;
+}

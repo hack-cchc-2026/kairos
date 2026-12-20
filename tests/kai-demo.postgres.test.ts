@@ -12,11 +12,13 @@ import { admit, complete, context, readThread } from "../src/server/store";
 import {
   publishTender,
   readPublishedTender,
+  registerConversationNeed,
   writeTenderPart,
 } from "../src/server/tender-store";
 import type { DocumentText } from "../src/shared/contracts";
 import { demoTender } from "../src/tenders/demo";
 import { previous } from "../src/tenders/demo-previous";
+import { startWork } from "../src/tenders/repurchase";
 import { findPending } from "../src/tenders/rules";
 import { tenderWrite } from "../src/tenders/schema";
 import { readPreviousTender } from "./previous-tender";
@@ -514,6 +516,46 @@ it("drops the rebuilt Ficha and its citations when the person corrects the tende
   expect(ficha?.sources).toEqual({});
 });
 
+it("updates the selected tender's budget and scope without restarting the interview", async () => {
+  const chat = await conversation();
+  await registerConversationNeed(
+    { id: chat, ownerId: buyer.id },
+    {
+      previousTender: previous.previousTender.code,
+      changes: [],
+      work: { ...startWork(), materialsOnly: true },
+    },
+  );
+  await turn(chat, "Reconstruye la Ficha", await attachments());
+  const before = (await readThread(chat)).tender;
+  const source = before?.sources["requirement.objective"];
+  expect(source).toBeDefined();
+
+  const budget = await turn(chat, "Presupuesto disponible $420.000.000", []);
+  expect(budget.text).not.toMatch(/entrevista|¿/i);
+  expect((await readThread(chat)).tender?.data.budget?.available).toBe(
+    420000000,
+  );
+  const changed = await turn(
+    chat,
+    "Mantén la limpieza del cauce, pero esta vez excluye el retiro de árboles",
+    [],
+  );
+  expect(changed.text).not.toMatch(/entrevista|¿/i);
+  const saved = (await readThread(chat)).tender;
+  expect(saved?.data.requirement).toMatchObject({
+    objective: previous.requirement.objective,
+    scope: "Limpieza del cauce",
+    exclusions: expect.arrayContaining(["Retiro de árboles"]),
+  });
+  expect(saved?.sources["requirement.objective"]).toEqual(source);
+  expect(saved?.data.budget?.available).toBe(420000000);
+  expect(saved?.review?.interview.pending).toEqual([]);
+  expect(saved?.data.previousTender?.awardedAmount).toMatchObject({
+    pending: { role: "procurement" },
+  });
+});
+
 const code = "121-4-LR25";
 const dossier = () => [
   {
@@ -542,6 +584,27 @@ const dossier = () => [
     pages: [code + "\nTramo A | 200 m\nTramo B | 450 m"],
   },
 ];
+
+it("uses the attached objective and does not turn a general reply into a removal decision", async () => {
+  const chat = await conversation();
+  const objective = "Prevenir desbordes en invierno";
+  const file = {
+    id: crypto.randomUUID(),
+    name: "Bases.pdf",
+    pages: [code + "\nQuebradas. Objetivo: «" + objective + "»."],
+  };
+  const opening = await turn(
+    chat,
+    "Volver a licitar la limpieza de quebradas " + code,
+    [file],
+  );
+  expect(opening.text).toMatch(/¿.*cambiar/i);
+  expect(opening.text).not.toMatch(/¿Qué objetivo/i);
+  await turn(chat, "No, mantengamos lo anterior.", []);
+  const { tender } = await readThread(chat);
+  expect(tender?.data.requirement?.objective).toBe(objective);
+  expect(tender?.review?.answers).toEqual({});
+});
 
 it("K1 asks once by stage, leaves three gaps open and closes at two, one and zero", async () => {
   const chat = await conversation();

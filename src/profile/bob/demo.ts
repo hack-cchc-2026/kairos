@@ -6,6 +6,7 @@ import { submitIssues } from "../../offers/rules";
 import { demoReviews } from "./demo-reviews";
 import type { DemoTurn } from "..";
 import { noPaidCalls, type Caller, type ToolContext } from "../schemas";
+import { standaloneDocument } from "../../server/document-intent";
 import { offerOfConversation } from "../../server/offer-thread";
 import { readPublishedTender } from "../../server/tender-store";
 import { readCompanyProfile as readCompany } from "../../server/company-store";
@@ -544,6 +545,7 @@ const preparing = /prepar|borrador/iu;
 export const bobDemo: DemoTurn = async (input, signal, emit) => {
   const offer = await offerOfConversation(input.conversationId);
 
+  if (!offer && standaloneDocument(input)) return;
   if (!offer)
     return reply(
       "Elige una licitación en «Licitaciones publicadas» para que la evalúe. Sin tu elección no evalúo ninguna.",

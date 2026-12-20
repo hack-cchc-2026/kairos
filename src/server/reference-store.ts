@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import {
   referenceTenders,
   type ReferenceChoice,
@@ -11,6 +11,7 @@ import { attachmentPages, attachments, conversations } from "./schema";
 // The latest read of each file that names the tender, from the account's own
 // conversations. A file loaded twice counts once.
 function registered(ownerId: string, code: ReferenceCode) {
+  const pattern = `(^|[^[:alnum:]])${code}([^[:alnum:]]|$)`;
   return db
     .selectDistinctOn([attachments.name], {
       id: attachments.id,
@@ -23,7 +24,7 @@ function registered(ownerId: string, code: ReferenceCode) {
     .where(
       and(
         eq(conversations.userId, ownerId),
-        like(attachments.name, "%" + code + "%"),
+        sql`${attachments.name} ~* ${pattern}`,
         exists(
           db
             .select({ one: sql`1` })

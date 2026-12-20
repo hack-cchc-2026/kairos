@@ -20,6 +20,8 @@ import { registerNeed } from "./tender";
 import { reconstructTender } from "./history-analyst";
 
 const objective = interviewQuestions[0].question;
+const changeQuestion =
+  "¿Qué te gustaría mantener o cambiar de la licitación anterior?";
 const reply = (text: string, refs: Citation[] = []) => ({ text, refs });
 const open =
   /limpieza (?:de (?:las )?quebradas|del cauce)|volver a licitar la limpieza/i;
@@ -40,22 +42,22 @@ function scopeChange(prior: Need | null | undefined, previousTender: string) {
 }
 function answerScope(message: string, a: Work["answers"]) {
   if (
-    /^(?:no(?:[.,!]|$)|excluye el retiro)|se excluye el retiro/i.test(message)
+    /^(?:no[,.!]? (?:incluyas|incluir) el retiro|excluye el retiro)|se excluye el retiro/i.test(
+      message,
+    )
   )
     a.removal = "Excluir";
-  if (/^(?:sí(?:[.,!]|$)|incluye el retiro)/i.test(message))
-    a.removal = "Incluir";
+  if (/^(?:sí[,.!]? )?incluye el retiro/i.test(message)) a.removal = "Incluir";
   const scope = /tramos? [a-z](?:\s*(?:,|y)\s*[a-z])*\b/i.exec(message);
   if (scope && !/ de \d+.* a \d+/.test(message))
     a.scope = "T" + scope[0].slice(1);
 }
+const budget =
+  /^presupuesto(?: disponible)?\s*(?:de|:)?\s*\$?(\d{1,3}(?:\.\d{3})+|\d+)(?: pesos| CLP)?[.!]?\s*$/i;
 function answerDates(message: string, a: Work["answers"]) {
   const date = datesIn(message)[0];
   if (date && /visita/i.test(message)) a.visit = date.value;
-  const digits =
-    /^presupuesto(?: disponible)?\s*(?:de|:)?\s*\$?(\d{1,3}(?:\.\d{3})+|\d+)(?: pesos| CLP)?[.!]?\s*$/i.exec(
-      message,
-    );
+  const digits = budget.exec(message);
   if (digits) a.budget = statedNumbers(digits[1])[0];
 }
 function rowRequest(state: Work, message: string) {
@@ -117,7 +119,7 @@ async function rebuild(context: ToolContext) {
   const result = await reconstructTender.run({ facts }, context);
   if ("rejected" in result) return reply(result.rejected);
   const review = (await readFicha(context.conversation.id))?.review;
-  if (review)
+  if (review && !review.materialsOnly)
     return report(
       review,
       result.questions.map((q) => q.text),
@@ -135,28 +137,54 @@ async function register(
   context: ToolContext,
   opening: boolean,
 ) {
-  const code =
-    tenderCode.exec(message)?.[0] ??
-    stored?.previousTender ??
-    uniqueCode(context.files);
-  if (!code)
-    return reply(
-      (opening ? "" : objective + "\n") +
-        "Indica el código de la Licitación anterior junto con los archivos.",
-    );
+  const code = priorCode(message, stored, context.files);
+  if (!code) return missingCode(opening);
   const change = keep.test(message);
   const need = change
     ? scopeChange(stored, code)
     : { previousTender: code, changes: [], guided: true };
   const result = await registerNeed.run(need, context);
   if ("rejected" in result) return reply(result.rejected);
-  if (!change && !opening) return reply(objective);
+  if (!change) return startInterview(opening, context);
+}
+function priorCode(
+  message: string,
+  stored: Need | null | undefined,
+  files: DocumentText[],
+) {
+  return (
+    tenderCode.exec(message)?.[0] ?? stored?.previousTender ?? uniqueCode(files)
+  );
+}
+function missingCode(opening: boolean) {
+  return reply(
+    (opening ? "" : objective + "\n") +
+      "Indica el código de la Licitación anterior junto con los archivos.",
+  );
+}
+async function startInterview(opening: boolean, context: ToolContext) {
+  if (opening) return;
+  if (!context.files.length) return reply(objective);
+  const result = await reconstructTender.run(
+    { facts: [], includeStatedFacts: true },
+    { ...context, caller: { agent: "kai", subagent: "history-analyst" } },
+  );
+  if ("rejected" in result) return reply(result.rejected);
+  return questionForDraft(context);
+}
+async function questionForDraft(context: ToolContext) {
+  const saved = await readConversationTender(context.conversation);
+  const source = saved?.data.sources?.["requirement.objective"];
+  if (source) return reply(changeQuestion, [source]);
+  return reply(objective);
 }
 const interested = (input: Parameters<DemoTurn>[0]) =>
   open.test(input.text) ||
+  budget.test(input.text) ||
   input.history.some(
     (m) =>
       m.text.includes(objective) ||
+      m.text.includes(changeQuestion) ||
       /Entrevista (?:abierta|cerrada)|Actualicé el Requerimiento/i.test(m.text),
   );
 export const repurchaseDemo: DemoTurn = async (input, signal, emit) => {

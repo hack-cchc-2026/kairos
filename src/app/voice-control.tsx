@@ -1,3 +1,4 @@
+import type { VoiceContext } from "@/shared/voice";
 import { useId, useRef, useState } from "react";
 import { XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -118,6 +119,7 @@ function activeCall(state: Voice["state"]) {
 export function VoiceControl({
   accountKey,
   conversationId,
+  context,
   agent,
   disabled,
   submitVoice,
@@ -127,6 +129,7 @@ export function VoiceControl({
   submitVoice: SubmitVoice;
   accountKey: string;
   conversationId: string | null;
+  context: VoiceContext | null;
 }) {
   const { voice, start, end, listen } = useVoiceSession(
     agent,
@@ -134,6 +137,7 @@ export function VoiceControl({
     submitVoice,
     accountKey,
     conversationId,
+    context,
   );
   const active = activeCall(voice.state);
   const waveform = useBobWaveform(active ? listen : null);
@@ -145,7 +149,7 @@ export function VoiceControl({
     ? { onClick: end, title: label, "aria-describedby": status }
     : {
         onClick: begin,
-        title: `ElevenLabs transcribe tu voz y recibe los avances y un resumen para conversar contigo. Tus solicitudes se guardan en el chat al enviarse. ${agent} puede realizar acciones igual que cuando escribes.`,
+        title: `ElevenLabs transcribe tu voz y recibe datos básicos de la licitación, los avances y un resumen para conversar contigo. Tus solicitudes se guardan en el chat al enviarse. ${agent} puede realizar acciones igual que cuando escribes.`,
       };
 
   function begin() {

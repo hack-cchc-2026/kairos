@@ -252,6 +252,24 @@ it("K1 shows only intent before analysis, then serializes the answers and correc
       }),
     );
   expect(render(initial)).not.toContain("Visita a terreno");
+  const previous = {
+    requirement: {
+      objective: "Proteger el cauce",
+      scope: "Tramo A",
+      exclusions: [],
+    },
+    sources: {
+      "requirement.objective": {
+        attachmentId: "a",
+        page: 1,
+        quote: "Proteger el cauce",
+      },
+    },
+  };
+  const inherited = reviewView(startWork(), "2026-12-19", previous);
+  expect(render(inherited)).toContain("Objetivo anterior · Proteger el cauce");
+  expect(render(inherited)).toContain("Nuevo objetivo (opcional)");
+  expect(patch(new FormData(), inherited, []).answers).toEqual({});
   const reviewed = reviewView(
     convert(
       { ...startWork(), asked: true },
@@ -286,6 +304,32 @@ it("K1 shows only intent before analysis, then serializes the answers and correc
     budget: 500000000,
   });
   expect(changes.edits).toEqual([{ index: 1, current: "Tramo B | 460 m" }]);
+});
+
+it("carries over only a sourced objective and never overwrites the buyer's answer", () => {
+  const requirement = {
+    objective: "Limpieza preventiva",
+    scope: "Tramo B",
+    exclusions: [],
+  };
+  const key = "requirement.objective";
+  const source = { attachmentId: "a", page: 1, quote: requirement.objective };
+  const prior = { requirement, sources: { [key]: source } };
+  const state = startWork();
+  expect(project({ requirement }, state).requirement?.objective).toHaveProperty(
+    "pending",
+  );
+  const reused = project(prior, state);
+  expect(reused.requirement).toMatchObject({
+    objective: requirement.objective,
+  });
+  expect(reused.sources?.[key]).toEqual(source);
+  const changed = project(prior, {
+    ...state,
+    answers: { objective: "Ampliar limpieza" },
+  });
+  expect(changed.requirement?.objective).toBe("Ampliar limpieza");
+  expect(changed.sources?.[key]).toBeUndefined();
 });
 
 it("K1 counts only unresolved answers after analysis", () => {

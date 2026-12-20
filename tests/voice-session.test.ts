@@ -445,9 +445,9 @@ describe("voice session", () => {
   });
 });
 
-async function mini() {
+async function mini(agent: "kai" | "bob" = "bob") {
   vi.useFakeTimers();
-  const f = fixture("bob");
+  const f = fixture(agent);
   f.token.mockReturnValue(
     Response.json({
       signedUrl:
@@ -569,4 +569,116 @@ it("retains a connection error when DeepAgent finishes after a dropped Mini call
   expect(f.voice()).toEqual({ state: "failed", problem: "connection" });
   expect(f.channel.close).toHaveBeenCalledOnce();
   expect(f.speak).not.toHaveBeenCalled();
+});
+
+it("gives Mini the latest workspace context on connecting, then each change once, until hangup", async () => {
+  vi.useFakeTimers();
+  const f = fixture("kai", reply.conversationId);
+  const shared = () => f.channel.context.mock.calls.map(([text]) => text);
+  f.token.mockReturnValue(
+    Response.json({
+      signedUrl:
+        "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_kai&token=temporary",
+    }),
+  );
+  f.session.setContext({
+    text: "Paso actual: Registrar necesidad",
+    canIdentifyTender: false,
+  });
+  f.session.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.session.setContext({
+    text: "Paso actual: Reconstruir licitación anterior",
+    canIdentifyTender: false,
+  });
+  expect(f.channel.context).not.toHaveBeenCalled();
+
+  const [live] = f.calls;
+  live.ready();
+  expect(shared()).toEqual([
+    expect.stringContaining("El chat recibe las solicitudes"),
+    "[Estado del chat] Paso actual: Reconstruir licitación anterior",
+  ]);
+
+  f.session.setContext({
+    text: "Paso actual: Reconstruir licitación anterior",
+    canIdentifyTender: false,
+  });
+  f.session.setContext(null);
+  expect(f.channel.context).toHaveBeenCalledTimes(2);
+
+  live.transcript("¿Qué falta?", 1);
+  expect(f.submitVoice).toHaveBeenCalledOnce();
+  f.session.setContext({
+    text: "Paso actual: Validar antecedentes",
+    canIdentifyTender: false,
+  });
+  expect(shared().at(-1)).toBe(
+    "[Estado del chat] Paso actual: Validar antecedentes",
+  );
+
+  f.session.stop();
+  f.session.setContext({
+    text: "Paso actual: Revisión final",
+    canIdentifyTender: false,
+  });
+  expect(shared()).not.toContain(
+    "[Estado del chat] Paso actual: Revisión final",
+  );
+});
+
+it("drops context that arrives before a Mini call that never connects", async () => {
+  vi.useFakeTimers();
+  const f = fixture("bob", reply.conversationId);
+  f.token.mockReturnValue(
+    Response.json({
+      signedUrl:
+        "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=agent_bob&token=temporary",
+    }),
+  );
+  f.session.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.session.setContext({
+    text: "Paso actual: Revisar bases",
+    canIdentifyTender: false,
+  });
+  f.calls[0].failed("connection");
+  f.calls[0].ready();
+  expect(f.channel.context).not.toHaveBeenCalled();
+  expect(f.voice()).toEqual({ state: "failed", problem: "connection" });
+});
+
+it("answers tender identity in the call before and during work without queuing a duplicate", async () => {
+  const f = await mini("kai");
+  f.session.setContext({
+    text: "Licitación: Aseo municipal",
+    canIdentifyTender: true,
+  });
+  f.live.transcript("KAI, ¿de qué licitación estamos hablando?", 1);
+  expect(f.submitVoice).not.toHaveBeenCalled();
+  f.live.transcript("Revisa las bases", 2);
+  f.live.transcript("¿Cuál es la licitación actual?", 3);
+  f.live.transcript(
+    "¿De qué licitación hablamos? Revisa también los plazos.",
+    4,
+  );
+  f.speak.mockReturnValue(Response.json({ summary: "Falta un anexo." }));
+  f.resolve(reply);
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(f.submitVoice.mock.calls.map(([text]) => text)).toEqual([
+    "Revisa las bases",
+    "¿De qué licitación hablamos? Revisa también los plazos.",
+  ]);
+  f.session.stop();
+});
+
+it("asks the chat to identify the tender if the workspace has only a step", async () => {
+  const f = await mini("kai");
+  f.session.setContext({
+    text: "Paso actual: Registrar necesidad",
+    canIdentifyTender: false,
+  });
+  f.live.transcript("¿De qué licitación estamos hablando?", 1);
+  expect(f.submitVoice).toHaveBeenCalledOnce();
+  f.session.stop();
 });

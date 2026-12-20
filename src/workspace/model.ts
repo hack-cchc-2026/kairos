@@ -49,6 +49,8 @@ export type View =
   | { kind: "original"; original: Original | null; pages: PdfPage[] }
   | { kind: "technical"; sections: Section[] }
   | { kind: "recovered"; attachmentId: string; sections: Section[] }
+  | { kind: "published-pdf"; original: Original; sections: Section[] }
+  | { kind: "published"; original: Original; pdf: boolean; sections: Section[] }
   | { kind: "ficha" }
   | { kind: "draft" }
   | { kind: "offer" };

@@ -136,6 +136,9 @@ _Avoid_: Mapa, red
 PDF o TXT que la persona adjunta a un Mensaje. Solo el texto validado de cada página sirve para búsquedas y citas. Si la instalación conserva originales, la persona puede descargar el archivo o volver a procesarlo en la misma Conversación, incluso si falló la lectura.
 _Avoid_: Archivo, documento
 
+**Copia de trabajo** (`WorkingCopy`):
+Documento privado que el Oferente puede editar y revisar completo en Univer Docs a partir del texto de un documento publicado. Conserva el Adjunto original y sus Citas. El Oferente completa en la Oferta las respuestas y los precios que quiere enviar.
+
 **Página** (`page`):
 Ubicación dentro de un Adjunto, contada desde 1. Un TXT tiene una sola página.
 
