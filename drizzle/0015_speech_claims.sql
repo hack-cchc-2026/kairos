@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "speech_claimed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "messages" ADD CONSTRAINT "speech_claims_replies" CHECK ("messages"."role"='assistant' or "messages"."speech_claimed_at" is null);

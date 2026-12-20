@@ -4,8 +4,8 @@ import { RunTrace, publishTrace } from "../src/server/trace";
 
 it("links generations and failed tools without collecting private content", async () => {
   let time = 20;
-  const trace = new RunTrace("run-id", "gpt-test", () => time);
-  await trace.model(async () => {
+  const trace = new RunTrace("run-id", "kai", "gpt-test", () => time);
+  await trace.model("kai", async () => {
     time += 40;
     return {
       usage_metadata: { input_tokens: 100, output_tokens: 30 },
@@ -13,7 +13,7 @@ it("links generations and failed tools without collecting private content", asyn
     };
   });
   await expect(
-    trace.step("readPages", async () => {
+    trace.step("kai", "readPages", async () => {
       time += 20;
       throw new Error("secret");
     }),
@@ -23,7 +23,7 @@ it("links generations and failed tools without collecting private content", asyn
     {
       event: "$ai_trace",
       properties: {
-        $ai_span_name: "bob.turn",
+        $ai_span_name: "kai.turn",
         $ai_latency: 0.06,
         $ai_is_error: true,
       },
@@ -53,26 +53,27 @@ it("links generations and failed tools without collecting private content", asyn
   expect(JSON.stringify(events)).not.toContain("secret");
 });
 it("does not turn missing usage into a zero or a simulated run into a model call", async () => {
-  const trace = new RunTrace("run", "demo");
-  await trace.step("demo", async () => 0);
+  const trace = new RunTrace("run", "bob", "demo");
+  await trace.step("bob", "demo", async () => 0);
   expect(trace.events(true).map((e) => e.event)).toEqual([
     "$ai_trace",
     "$ai_span",
   ]);
-  const live = new RunTrace("run", "live");
-  await live.model(async () => ({ usage_metadata: undefined }));
+  const live = new RunTrace("run", "bob", "live");
+  await live.model("bob", async () => ({ usage_metadata: undefined }));
   expect(live.events(true)[1].properties).not.toHaveProperty(
     "$ai_input_tokens",
   );
 });
 it("keeps telemetry optional and isolates capture errors", async () => {
   const client = {
+    captureLog: vi.fn(),
     captureAi: vi.fn().mockImplementation(() => {
       throw Error("private");
     }),
     flush: vi.fn(),
   };
-  const trace = new RunTrace("run", "demo");
+  const trace = new RunTrace("run", "kai", "demo");
   await publishTrace(trace, true, null);
   await expect(publishTrace(trace, true, client)).resolves.toBeUndefined();
   expect(client.captureAi).toHaveBeenCalledOnce();
@@ -97,19 +98,20 @@ it("delivers a trace and span to the Node SDK transport without private inputs",
       };
     },
   });
-  const trace = new RunTrace(crypto.randomUUID(), "demo");
-  await trace.step("demo", async () => "private-response");
+  const trace = new RunTrace(crypto.randomUUID(), "kai", "demo");
+  await trace.step("kai", "demo", async () => "private-response");
   await publishTrace(trace, true, client);
   await client.shutdown();
   const payload = payloads.join("");
   expect(payload).toContain("$ai_trace");
   expect(payload).toContain("$ai_span");
+  expect(payload).toContain("agent_turn");
   expect(payload).toContain(trace.id);
   expect(payload).not.toContain("private-response");
 });
 it("does not confuse a tool named model with a generation", async () => {
-  const trace = new RunTrace("id", "test");
-  await trace.step("model", async () => null);
+  const trace = new RunTrace("id", "kai", "test");
+  await trace.step("kai", "model", async () => null);
   expect(trace.events(true)[1].properties.$ai_span_name).toBe("model");
   expect(trace.events(true)[1].event).toBe("$ai_span");
 });

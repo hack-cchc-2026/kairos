@@ -2,6 +2,7 @@
 
 import { api, checked } from "./network";
 import { useState } from "react";
+import { BrainIcon } from "lucide-react";
 import { memorySettings, type MemorySettings } from "@/shared/contracts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
   FieldLabel,
   FieldDescription,
 } from "@/components/ui/field";
+import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -148,9 +150,10 @@ export function MemoryDialog({ summary }: { summary: string }) {
   return (
     <Dialog open={open} onOpenChange={show}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="mx-4">
-          Memoria
-        </Button>
+        <SidebarMenuButton>
+          <BrainIcon />
+          <span>Memoria</span>
+        </SidebarMenuButton>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>

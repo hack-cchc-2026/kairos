@@ -1,0 +1,4 @@
+ALTER TABLE "attachments" ADD COLUMN "source_attachment_id" uuid;--> statement-breakpoint
+ALTER TABLE "attachments" ADD CONSTRAINT "attachments_source_attachment_id_attachments_id_fk" FOREIGN KEY ("source_attachment_id") REFERENCES "public"."attachments"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "attachments_source_attachment_id_index" ON "attachments" USING btree ("source_attachment_id");--> statement-breakpoint
+ALTER TABLE "attachments" ADD CONSTRAINT "attachment_source_owns_original" CHECK ("attachments"."source_attachment_id" is null or "attachments"."original_sha256" is null);

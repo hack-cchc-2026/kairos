@@ -1,0 +1,2 @@
+ALTER TABLE "attachments" ADD COLUMN "original_sha256" text;--> statement-breakpoint
+ALTER TABLE "attachments" ADD CONSTRAINT "attachment_original_sha256" CHECK ("attachments"."original_sha256" ~ '^[0-9a-f]{64}$');

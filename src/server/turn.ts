@@ -1,15 +1,34 @@
+import { objectStorage } from "./object-storage";
+import { originalKey, fingerprint, turnFiles } from "./originals";
+import { parseScan, interrupted, type Post } from "./reducto";
 import { after } from "next/server";
 import { RunTrace, publishTrace } from "./trace";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { profile } from "../profile";
+import { profiles, type AgentProfile } from "../profile";
 import { type Emit, runTurn } from "./agent";
-import { verifySources, Problem, extractPages } from "./files";
-import { admit, complete, context, fail } from "./store";
-import { session } from "./access";
+import { verifySources, Problem, prepareFile, problemIn } from "./files";
+import {
+  reserveScan,
+  saveScans,
+  admit,
+  complete,
+  context,
+  fail,
+  spentUsd,
+} from "./store";
+import { session, type Viewer } from "./access";
+import { liveConfig, spendLimit, type Budget } from "./live";
+import { turnCostUsd } from "./paid";
+import { referenceDocuments } from "./reference-store";
+import { referenceCode } from "../tenders/reference-tenders";
+import { priorRequest } from "../tenders/prior-case";
 
-async function parse(req: Request) {
-  const { limits } = profile;
+async function parse(
+  req: Request,
+  { limits, id }: AgentProfile,
+  conversationId: string,
+) {
   const maxRequestMiB = limits.maxFiles * limits.maxFileMiB + 1;
   const size = Number(req.headers.get("content-length"));
   if (
@@ -26,53 +45,92 @@ async function parse(req: Request) {
     .max(limits.maxMessageChars)
     .parse(data.get("text"));
   const requestId = z.uuid().parse(data.get("requestId"));
-  const uploads = z
-    .array(z.file())
-    .max(limits.maxFiles)
-    .parse(data.getAll("files"));
+  const { uploads, reused } = await turnFiles(
+    data,
+    conversationId,
+    limits.maxFiles,
+    req.signal,
+  );
+  // A buyer's first message may start from a tender already loaded.
+  const reference = referenceCode.nullable().parse(data.get("fromTender"));
+  if (reference && id !== "kai")
+    throw new Problem(
+      403,
+      "Solo el Comprador parte de una licitación existente.",
+    );
   const hash = createHash("sha256").update(JSON.stringify(text));
+  if (reference) hash.update(JSON.stringify(["fromTender", reference]));
   const files = await Promise.all(
     uploads.map(async (file) => {
-      const name = file.name.replace(/[\\/]/g, "_").slice(0, 180);
-      const pages = await extractPages(file, limits);
-      return { name, pages, id: crypto.randomUUID() };
+      const safeName = file.name.replace(/[\\/]/g, "_");
+      const name =
+        safeName.slice(0, -4).slice(0, 176).toWellFormed() + safeName.slice(-4);
+      const { pages, scan } = await prepareFile(file, limits, id === "kai");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return {
+        name,
+        pages,
+        bytes,
+        reused,
+        id: crypto.randomUUID(),
+        scan: scan ? file : null,
+        fingerprint: fingerprint(bytes),
+      };
     }),
   );
-  for (const { name, pages } of files)
-    hash.update(JSON.stringify([name, pages]));
-  return { text, requestId, files, inputHash: hash.digest("hex") };
+  for (const { name, fingerprint } of files)
+    hash.update(JSON.stringify([name, fingerprint]));
+  return { text, requestId, files, reference, inputHash: hash.digest("hex") };
 }
-function config() {
-  if (process.env.AGENT_MODE === "demo") return { mode: "demo", model: "demo" };
-  if (!process.env.OPENAI_MODEL || !process.env.OPENAI_API_KEY)
-    throw new Problem(503, "Falta configurar el modelo.");
-  return { mode: "live", model: process.env.OPENAI_MODEL };
+async function config() {
+  if (process.env.AGENT_MODE === "demo")
+    return { mode: "demo", model: "demo" } as const;
+  const live = liveConfig();
+  const remainingUsd = live.capUsd - (await spentUsd());
+  if (remainingUsd <= 0) throw spendLimit();
+  const budget: Budget = { price: live.price, remainingUsd };
+  return { mode: "live", model: live.model, cap: live.capUsd, budget } as const;
 }
-type Turn = Extract<Awaited<ReturnType<typeof admit>>, { duplicate: false }>;
+type Config = Awaited<ReturnType<typeof config>>;
+type Turn = Extract<
+  Awaited<ReturnType<typeof admitRequest>>,
+  { duplicate: false }
+>;
 async function execute(
   req: Request,
   turn: Turn,
-  userId: string,
+  viewer: Viewer,
   emit: Emit,
   trace: RunTrace,
+  settings: Config,
 ) {
   const { message, artifact } = turn;
   const remaining = turn.run.deadline.getTime() - Date.now();
   if (remaining <= 0) throw new Problem(408, "Se agotó el tiempo del turno.");
-  const signal = AbortSignal.any([req.signal, AbortSignal.timeout(remaining)]);
+  const signal = AbortSignal.timeout(remaining);
   emit({ type: "started", messageId: message.id });
+  await prepareAttachments(turn, signal, trace);
   const input = await context(message.conversationId);
   signal.throwIfAborted();
   const result = await runTurn(
-    { ...input, artifact, text: message.text },
-    profile,
+    {
+      ...input,
+      runId: turn.run.id,
+      conversationId: message.conversationId,
+      ownerId: viewer.userId,
+      artifact,
+      text: message.text,
+      recovered: turn.recovered,
+    },
+    profiles[viewer.agent],
     signal,
     emit,
-    config().mode,
+    settings.mode,
     trace,
+    settings.mode === "live" ? settings.budget : undefined,
   );
   signal.throwIfAborted();
-  if ((await session(req.headers)) !== userId)
+  if ((await session(req.headers)).userId !== viewer.userId)
     throw new Problem(401, "La sesión venció.");
   const sources = verifySources(result.refs, input.files);
   const warning =
@@ -81,23 +139,43 @@ async function execute(
       : "";
   const messageId = await complete(message, {
     ...result,
+    ...spent(trace, settings),
     text: result.text + warning,
     sources,
     base: artifact,
   });
   emit({ type: "completed", messageId });
 }
-function stream(req: Request, turn: Turn, userId: string) {
-  const trace = new RunTrace(turn.run.id, turn.run.model);
-  let success = false;
-  after(() => publishTrace(trace, success));
+function spent(trace: RunTrace, settings: Config) {
+  const usage = trace.usage();
+  const costUsd =
+    settings.mode === "live" ? turnCostUsd(trace, settings.budget) : 0;
+  return { usage, costUsd };
+}
+type Reporting = {
+  after: (callback: () => Promise<void>) => void;
+  publishTrace: typeof publishTrace;
+};
+function stream(
+  req: Request,
+  turn: Turn,
+  viewer: Viewer,
+  reporting: Reporting,
+) {
+  const { settings } = turn;
+  const trace = new RunTrace(turn.run.id, viewer.agent, turn.run.model);
+  const outcome = Promise.withResolvers<boolean>();
+  reporting.after(async () =>
+    reporting.publishTrace(trace, await outcome.promise),
+  );
+  let open = true;
   let seq = 0;
   const encoder = new TextEncoder();
   return new Response(
     new ReadableStream({
       async start(controller) {
         const emit: Emit = (event) => {
-          if (controller.desiredSize === null) return;
+          if (!open) return;
           const data = JSON.stringify({
             ...event,
             runId: turn.run.id,
@@ -107,21 +185,31 @@ function stream(req: Request, turn: Turn, userId: string) {
             encoder.encode("event: " + event.type + "\ndata: " + data + "\n\n"),
           );
         };
+        let success = false;
         try {
-          await execute(req, turn, userId, emit, trace);
+          await execute(req, turn, viewer, emit, trace, settings);
           success = true;
         } catch (error) {
-          await fail(turn.run.id);
+          const problem =
+            problemIn(error) ??
+            new Problem(
+              500,
+              "No se pudo completar el turno. Revisa la configuración.",
+            );
+          trace.errorCode = problem.code;
+          await fail(turn.run.id, spent(trace, settings), trace.errorCode);
           emit({
             type: "failed",
-            message:
-              error instanceof Problem
-                ? error.message
-                : "No se pudo completar el turno. Revisá la configuración.",
+            code: trace.errorCode,
+            message: problem.message,
           });
         } finally {
-          if (controller.desiredSize !== null) controller.close();
+          outcome.resolve(success);
+          if (open) controller.close();
         }
+      },
+      cancel() {
+        open = false;
       },
     }),
     {
@@ -133,14 +221,147 @@ function stream(req: Request, turn: Turn, userId: string) {
     },
   );
 }
-export async function start(req: Request, id: string, userId: string) {
-  const { files, ...input } = await parse(req);
+function requestedCase(viewer: Viewer, uploads: number, text: string) {
+  if (viewer.agent === "kai" && uploads === 0) return priorRequest(text);
+}
+
+export async function admitRequest(req: Request, id: string, viewer: Viewer) {
+  const profile = profiles[viewer.agent];
+  const { files, reference, ...input } = await parse(req, profile, id);
+  const copied = reference
+    ? await referenceDocuments({
+        ownerId: viewer.userId,
+        conversationId: id,
+        code: reference,
+      })
+    : [];
+  const settings = await config();
+  const storage = files.length ? objectStorage() : null;
+  const deferred = storage || files.some((file) => file.scan);
   const turn = await admit(
     id,
-    { ...input, model: config().model, timeoutMs: profile.limits.timeoutMs },
-    files,
+    { ...input, model: settings.model, timeoutMs: profile.limits.timeoutMs },
+    [
+      ...copied,
+      ...(deferred
+        ? []
+        : files.map(({ id, name, pages }) => ({ id, name, pages }))),
+    ],
+    // The buyer's explicit choice of a registered tender replaces the guess
+    // from the message, so the same documents are never copied twice.
+    reference ? undefined : requestedCase(viewer, files.length, input.text),
   );
+  return {
+    ...turn,
+    settings,
+    storage,
+    uploads: deferred ? files : [],
+    limits: profile.limits,
+  };
+}
+
+const saveFailure = (code: "OCR_SAVE" | "ORIGINAL_SAVE") => () => {
+  throw new Problem(503, "No se pudo guardar la lectura del archivo.", code);
+};
+async function archive(
+  turn: Turn,
+  storage: NonNullable<Turn["storage"]>,
+  scans: boolean,
+  signal: AbortSignal,
+) {
+  const { message, uploads } = turn;
+  const archived = [];
+  for (const file of uploads) {
+    if (!file.reused)
+      await storage.put(
+        originalKey(message.conversationId, file.fingerprint),
+        file.bytes,
+        signal,
+      );
+    archived.push({
+      id: file.id,
+      name: file.name,
+      pages: scans ? [] : file.pages,
+      originalSha256: file.fingerprint,
+    });
+  }
+  await saveScans(message, archived).catch(saveFailure("ORIGINAL_SAVE"));
+}
+export async function prepareAttachments(
+  turn: Turn,
+  signal: AbortSignal,
+  trace: RunTrace,
+  post: Post = fetch,
+) {
+  const scans = turn.uploads.some((f) => f.scan);
+  if (turn.storage) await archive(turn, turn.storage, scans, signal);
+  if (scans) await attachScans(turn, signal, trace, post);
+}
+
+const credentials = z.object({
+  REDUCTO_API_KEY: z.string().trim().min(1),
+  REDUCTO_USD_PER_PAGE: z.coerce.number().min(0.000001).finite(),
+});
+
+function checkScanSignal(signal: AbortSignal) {
+  if (signal.aborted) throw interrupted(signal);
+}
+export async function attachScans(
+  turn: Turn,
+  signal: AbortSignal,
+  trace: RunTrace,
+  post: Post = fetch,
+) {
+  if (!turn.uploads.length) return;
+  checkScanSignal(signal);
+  const config = credentials.safeParse(process.env);
+  const { settings } = turn;
+  if (settings.mode !== "live" || !config.success)
+    throw new Problem(
+      503,
+      "Reconstrucción incompleta. Para leer escaneos se necesita Reducto en modo en vivo.",
+      "OCR_CONFIG",
+    );
+  const count = turn.uploads.reduce(
+    (n, file) => (file.scan ? n + file.pages.length : n),
+    0,
+  );
+  const fee = Math.ceil(count * config.data.REDUCTO_USD_PER_PAGE * 1e6) / 1e6;
+  settings.budget.remainingUsd = await reserveScan(
+    turn.run.id,
+    fee,
+    settings.cap,
+  );
+  trace.charge(fee);
+  const files = [];
+  for (const { id, name, pages, scan } of turn.uploads) {
+    const text = scan
+      ? await trace.step("kai", "reducto", () =>
+          parseScan(
+            scan,
+            pages.length,
+            turn.limits,
+            { signal, key: config.data.REDUCTO_API_KEY },
+            post,
+          ),
+        )
+      : pages;
+    files.push({ id, name, pages: text });
+  }
+  checkScanSignal(signal);
+  await saveScans(turn.message, files, Boolean(turn.storage)).catch(
+    saveFailure("OCR_SAVE"),
+  );
+}
+
+export async function start(
+  req: Request,
+  id: string,
+  viewer: Viewer,
+  reporting: Reporting = { after, publishTrace },
+) {
+  const turn = await admitRequest(req, id, viewer);
   if (turn.duplicate)
     return Response.json({ runId: turn.run.id, status: turn.run.status });
-  return stream(req, turn, userId);
+  return stream(req, turn, viewer, reporting);
 }

@@ -1,0 +1,17 @@
+# A buyer confirms the new Presupuesto disponible before publication
+
+2026-12-19. Extends the publication rules in [0018](0018-tender-and-offer-parts-and-publishing-rules.md). Keeps the historical evidence in [0026](0026-history-analyst-rebuilds-the-ficha-from-cited-facts.md) and the private cost estimate in [0027](0027-budget-estimator-costing-tier-and-schedule.md) separate.
+
+The Presupuesto disponible is the ceiling suppliers will see. A draft can contain a proposed amount and continue through Bases and Anexos. A chat message, a PDF, a Visación or confirmation of an earlier award cannot establish that a buyer reviewed this ceiling.
+
+**Review.** From Ficha, the buyer opens Revisión final. The page shows the saved Ficha, Partidas, Bases and Anexos and highlights the new ceiling in CLP. Editing the amount is separate from confirming it. The buyer checks an initially unchecked box and chooses Confirmar monto. Confirmation never publishes. Only a separate Publicar Licitación request can make the document visible to suppliers on the platform. There is no transfer to Mercado Público.
+
+**Evidence.** The authenticated buyer and owned conversation select the Licitación. The browser sends the displayed integer amount, its version and explicit consent. No tool exposes confirmation. Under the tender row lock, the server verifies the draft, version and amount and records the account from the session, the amount and the database timestamp. Keep the private receipt for the life of the Licitación. Restrict deletion of the referenced account and tender to preserve attribution. Repeated confirmation of the same version preserves the first receipt.
+
+**Invalidation.** PostgreSQL assigns a fresh amount version whenever the available budget changes, including a removal or a return to an earlier amount. A comparison by value alone would revive obsolete consent. Unrelated edits keep the version. The version identifies one amount, independently of document revisions in [0032](0032-history-of-tender-and-offer-writes.md). The form writes the new budget back into the registered need when present so reconstruction can use it. A changed answer in the need also updates an existing budget.
+
+**Publication.** The server checks the matching receipt under the same lock as the existing publication rules, including historical amounts. PostgreSQL also rejects a draft-to-published transition without the current receipt. Previously published records and pre-published synthetic seed fixtures keep their existing state. Existing drafts start unconfirmed. The receipt stays outside the versioned document and supplier format. It attributes the action to the person even when ownership moves to an organization as described in [0030](0030-organizations-own-tenders-and-offers.md).
+
+## Reproduce K5
+
+Run `npm test -- tests/amount-view.test.ts tests/tender-publish.test.ts tests/api.test.ts`, `npm run test:postgres -- tests/amount.postgres.test.ts` and `npm run e2e -- e2e/ficha.spec.ts --workers=1` against an isolated migrated demo. The PostgreSQL case completes the draft through the Bases writer, then tests authorization and the publication guard. The browser case starts with a synthetic complete Licitación, checks “Todo bien, publica”, focus loss and a direct request, confirms CLP 125,000,000, changes it to CLP 130,000,000 and confirms again. It verifies both receipts and stops with a draft. The example uses the demo calendar and must run within its publication window. These are deterministic regressions and do not measure model behavior.

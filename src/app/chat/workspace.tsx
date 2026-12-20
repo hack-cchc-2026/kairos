@@ -1,284 +1,220 @@
 "use client";
-import { useState, useRef } from "react";
-import { useRouter } from "next/navigation";
-import { PaperclipIcon, ArrowUpIcon } from "lucide-react";
-import { client } from "@/lib/auth-client";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import type { ComposerLimits } from "@/profile/limits";
-import type { Artifact, Thread, Update } from "@/shared/contracts";
-import {
-  InputGroup,
-  InputGroupTextarea,
-  InputGroupAddon,
-  InputGroupButton,
-} from "@/components/ui/input-group";
-import {
-  Sheet,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-  SheetContent,
-} from "@/components/ui/sheet";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
-import { MemoryDialog } from "./memory-dialog";
-import { Messages, FileLabel } from "./thread";
+import type { Update } from "@/shared/contracts";
+import type { Place } from "@/workspace/model";
+import { workspaceOf } from "@/workspace/workspace";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { AppHeader } from "../app-header";
+import { VoiceControl } from "../voice-control";
+import { Account } from "./account";
+import { ChatPanel } from "./chat-panel";
+import { Composer } from "./composer";
+import { tabOf, type DocumentContext } from "./documents";
+import { ChatToggle, Location } from "./header";
 import { api, checked, send } from "./network";
+import { load, needsEvaluation, type Parts } from "./parts";
+import {
+  closeAll,
+  closeTab,
+  land,
+  locks,
+  openTabs,
+  panes,
+  reachable,
+  reopen,
+  scrollToPlace,
+  selectTab,
+  syncTabs,
+  type Landing,
+  urgentTab,
+  type Tabs as TabState,
+} from "./shell";
+import type { Agent } from "./sides";
+import {
+  openingMessage,
+  type ReferenceTender,
+} from "@/tenders/reference-tenders";
+import { Strip, type OpenTab } from "./strip";
+import { Sidebar, useSidebar } from "./sidebar";
+import { Tree } from "./tree";
+import { turnsOf } from "./turns";
+import { UrgentBell } from "./urgent-actions-panel";
+import { urgentActionsOf } from "./urgent-actions-view";
+import type { ActionResult } from "./urgent-results";
 
-function Navigation({
-  disabled,
-  summary,
-}: {
-  disabled: boolean;
-  summary: string;
-}) {
-  const router = useRouter();
-  const [items, setItems] = useState<{ id: string; title: string }[]>([]);
-  async function list(open: boolean) {
-    if (open) setItems(await (await checked(api.conversations.$get())).json());
-  }
-  async function out() {
-    await client.signOut();
-    router.replace("/");
-    router.refresh();
-  }
-  return (
-    <header className="flex items-center justify-between gap-2">
-      <Sheet onOpenChange={list}>
-        <SheetTrigger asChild>
-          <Button disabled={disabled} variant="outline">
-            Conversaciones
-          </Button>
-        </SheetTrigger>
-        <SheetContent side="left" className="overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Conversaciones</SheetTitle>
-          </SheetHeader>
-          <MemoryDialog summary={summary} />
-          {items.map((item) => (
-            <Button
-              key={item.id}
-              asChild
-              variant="ghost"
-              className="justify-start"
-            >
-              <a href={"/chat?id=" + item.id}>
-                <span className="truncate">{item.title}</span>
-              </a>
-            </Button>
-          ))}
-        </SheetContent>
-      </Sheet>
-      <Button
-        disabled={disabled}
-        variant="ghost"
-        onClick={() => router.push("/chat?new=" + Date.now())}
-      >
-        Nuevo chat
-      </Button>
-      <Button variant="link" disabled={disabled} onClick={out}>
-        Salir
-      </Button>
-    </header>
+const WORKING = "Trabajando";
+const EVALUATE = "Evalúa si me conviene participar en esta licitación.";
+const unchanging = () => () => {};
+const useHydrated = () =>
+  useSyncExternalStore(
+    unchanging,
+    () => true,
+    () => false,
   );
+// Same breakpoints as the phone and plan rules in shell.css.
+const phone = "(max-width: 699px)";
+function watchPhone(change: () => void) {
+  const query = matchMedia(phone);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
 }
-
-function Composer({
-  limits,
-  disabled,
-  submit,
-}: {
-  disabled: boolean;
-  limits: ComposerLimits;
-  submit: (data: FormData) => Promise<boolean>;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [names, setNames] = useState<string[]>([]);
-  return (
-    <form
-      className="grid gap-2"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        const body = new FormData(form);
-        if (!names.length) body.delete("files");
-        if (await submit(body)) {
-          form.reset();
-          setNames([]);
-        }
-      }}
-    >
-      {names.map((name, i) => (
-        <FileLabel key={i} name={name} />
-      ))}
-      <InputGroup>
-        <InputGroupTextarea
-          required
-          disabled={disabled}
-          name="text"
-          aria-label="Mensaje"
-          placeholder="Escribí un mensaje"
-          maxLength={limits.maxMessageChars}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-        <InputGroupAddon align="block-end">
-          <input
-            ref={ref}
-            hidden
-            name="files"
-            type="file"
-            accept=".pdf,.txt"
-            multiple
-            onChange={(e) =>
-              setNames(Array.from(e.target.files ?? [], (f) => f.name))
-            }
-          />
-          <InputGroupButton
-            aria-label="Adjuntar archivos"
-            size="icon-sm"
-            disabled={disabled}
-            onClick={() => ref.current?.click()}
-          >
-            <PaperclipIcon />
-          </InputGroupButton>
-          <span className="text-xs text-muted-foreground">
-            PDF o TXT · hasta {limits.maxFiles} de {limits.maxFileMiB} MiB
-          </span>
-          <InputGroupButton
-            className="ml-auto"
-            variant="default"
-            size="icon-sm"
-            aria-label="Enviar"
-            type="submit"
-            disabled={disabled}
-          >
-            <ArrowUpIcon />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-    </form>
+const useMobile = () =>
+  useSyncExternalStore(
+    watchPhone,
+    () => matchMedia(phone).matches,
+    () => false,
   );
-}
-function Editor({
-  base,
-  id,
-  refresh,
-  lock,
-}: {
-  base: Artifact;
-  id: string;
-  refresh: () => Promise<void>;
-  lock: (value: boolean) => void;
-}) {
-  const [draft, change] = useState(base);
-  const [error, setError] = useState("");
-  function edit(value: Artifact) {
-    lock(true);
-    change(value);
-  }
-  async function save() {
-    try {
-      await checked(
-        api.conversations[":id"].artifacts[":documentId"].revisions.$post({
-          param: { id, documentId: draft.documentId },
-          json: {
-            title: draft.title,
-            body: draft.body,
-            baseRevision: base.revision,
-          },
-        }),
-      );
-      await refresh();
-      lock(false);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  return (
-    <div className="flex h-full flex-col gap-3">
-      <Input
-        aria-label="Título"
-        value={draft.title}
-        onChange={(e) => edit({ ...draft, title: e.target.value })}
-      />
-      <Textarea
-        className="flex-1 field-sizing-fixed"
-        aria-label="Contenido"
-        value={draft.body}
-        onChange={(e) => edit({ ...draft, body: e.target.value })}
-      />
-      {error && (
-        <Alert>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={save}>Guardar</Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            change(base);
-            lock(false);
-          }}
-        >
-          Descartar
-        </Button>
-        <Button variant="ghost" asChild>
-          <a
-            href={
-              "data:text/plain;charset=utf-8," + encodeURIComponent(draft.body)
-            }
-            download="borrador.txt"
-          >
-            Descargar TXT
-          </a>
-        </Button>
-      </div>
-    </div>
-  );
-}
-const empty: Thread = {
-  summary: "",
-  messages: [],
-  files: [],
-  artifact: null,
-  status: null,
+const empty: Parts = {
+  thread: {
+    title: "",
+    summary: "",
+    messages: [],
+    files: [],
+    artifact: null,
+    status: null,
+    tender: null,
+  },
+  offer: null,
+  technical: null,
 };
+// The parts the account read and the workspace derived from them, together,
+// so each read derives once.
+const derive = (agent: Agent, parts: Parts) => ({
+  parts,
+  workspace: workspaceOf({ agent, title: parts.thread.title, ...parts }),
+  urgent: agent === "KAI" ? urgentActionsOf(parts.thread.tender) : null,
+});
+
+// Choosing a tender starts its evaluation once, in the open conversation.
+function useInitialEvaluation(
+  { offer, thread }: Parts,
+  busy: boolean,
+  submit: (data: FormData) => Promise<boolean>,
+) {
+  const started = useRef(false);
+  const ready = !busy && needsEvaluation(offer, thread);
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    const data = new FormData();
+    data.set("text", EVALUATE);
+    void submit(data);
+  });
+}
+
+// Starting from a registered tender sends the first message once, with every
+// document of that tender already attached on the server.
+function useReferenceStart(
+  starter: ReferenceTender | null,
+  busy: boolean,
+  submit: (data: FormData) => Promise<boolean>,
+) {
+  const started = useRef(false);
+  useEffect(() => {
+    if (!starter || busy || started.current) return;
+    started.current = true;
+    const data = new FormData();
+    data.set("text", openingMessage(starter));
+    data.set("fromTender", starter.code);
+    void submit(data);
+  });
+}
+
 export function Workspace({
+  accountKey,
+  agent,
   limits,
   initial,
   id,
-  demo,
+  supplier,
+  starter = null,
 }: {
+  agent: Agent;
+  accountKey: string;
   limits: ComposerLimits;
-  initial: Thread | null;
+  // What the account read of the conversation; null for a new one.
+  initial: Parts | null;
   id: string | null;
-  demo: boolean;
+  supplier: boolean;
+  // The registered tender a new conversation starts from, if any.
+  starter?: ReferenceTender | null;
 }) {
-  const [current, setCurrent] = useState(id);
-  const [thread, setThread] = useState(initial ?? empty);
-  const [pending, setPending] = useState("");
+  const [data, setData] = useState(() => derive(agent, initial ?? empty));
+  const { thread, offer } = data.parts;
+  const { workspace, urgent } = data;
   const [reply, setReply] = useState("");
-  const [activity, setActivity] = useState("");
+  const [activity, setActivity] = useState<string | null>(WORKING);
   const [error, setError] = useState("");
-  const [dirty, lock] = useState(false);
+  const [tabs, setTabs] = useState(() => openTabs(workspace.documents));
+  const [chat, setChat] = useState<boolean | null>(() =>
+    thread.status === "running" ? true : null,
+  );
+  const [reading, setReading] = useState(false);
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const sidebar = useSidebar(reading, () => setReading(false));
+  const message = useRef<HTMLTextAreaElement>(null);
+  const bell = useRef<HTMLButtonElement>(null);
+  const urgentHeading = useRef<HTMLHeadingElement>(null);
+  const mobile = useMobile();
+  const shown = panes({ open: !!tabs.selected, chat, reading, mobile });
+  const [turns] = useState(() =>
+    turnsOf(
+      id,
+      {
+        create,
+        send: (target, data, options) =>
+          send(
+            target,
+            data,
+            (event) => {
+              if (event.type === "started")
+                options?.admitted?.(event.messageId);
+              if (options?.report && event.type === "failed")
+                options.report(event.message, "turn");
+              else update(event);
+            },
+            options?.progress,
+          ),
+        refresh,
+        begin(stayInView) {
+          setError("");
+          setReply("");
+          setActivity(WORKING);
+          setReading(false);
+          if (!stayInView) setChat(true);
+        },
+        fail: setError,
+      },
+      thread.status,
+    ),
+  );
+  useEffect(() => turns.resume(), [turns]);
+  const {
+    conversation: current,
+    pending,
+    unsaved,
+  } = useSyncExternalStore(turns.subscribe, turns.state, turns.state);
+  const locked = locks({
+    pending: pending !== null,
+    dirty: unsaved,
+    hydrated: useHydrated(),
+  });
+  // A turn's own refresh also clears its activity in the same commit.
+  async function refreshData(target: string, settle?: () => void) {
+    const next = derive(agent, await load(target, supplier));
+    flushSync(() => {
+      settle?.();
+      setData(next);
+      setTabs((prev) =>
+        syncTabs(prev, next.workspace.documents, next.urgent !== null),
+      );
+    });
+    return next;
+  }
   async function refresh(target: string) {
-    setThread(
-      await (
-        await checked(api.conversations[":id"].$get({ param: { id: target } }))
-      ).json(),
-    );
+    await refreshData(target, () => setActivity(null));
   }
   function update(e: Update) {
     if (e.type === "delta") setReply((prev) => prev + e.text);
@@ -286,74 +222,250 @@ export function Workspace({
     if (e.type === "failed") setError(e.message);
   }
   async function create(): Promise<string> {
-    const { id } = await (await checked(api.conversations.$post())).json();
-    setCurrent(id);
+    const response = await checked(
+      api.conversations.$post(
+        {},
+        {
+          headers: { "X-Chat-Account": accountKey },
+        },
+      ),
+    );
+    const { id } = await response.json();
     window.history.replaceState(null, "", "/chat?id=" + id);
     return id;
   }
-  async function submit(data: FormData) {
-    setError("");
-    setReply("");
-    setActivity("Trabajando");
-    setPending(String(data.get("text")));
-    data.set("requestId", crypto.randomUUID());
-    try {
-      const target = current ?? (await create());
-      await send(target, data, update);
-      await refresh(target);
-      return true;
-    } catch (e) {
-      setError(String(e));
-      return false;
-    } finally {
-      setPending("");
-    }
+  function submitVoice(text: string, progress?: (label: string) => void) {
+    const data = new FormData();
+    data.set("text", text);
+    return turns.submit(data, { progress });
   }
+  const submit = async (data: FormData) => (await turns.submit(data)) !== null;
+  useInitialEvaluation(data.parts, locked.composer, submit);
+  useReferenceStart(starter, locked.composer, submit);
+  // Opening a document on a phone leaves the conversation for it.
+  function show(next: TabState) {
+    setTabs(next);
+    if (mobile) setChat(false);
+  }
+  // With no document left, the conversation takes the screen and the focus.
+  function leave(next: TabState) {
+    flushSync(() => setTabs(next));
+    if (
+      tabs.selected === urgentTab &&
+      next.selected !== urgentTab &&
+      bell.current
+    ) {
+      bell.current.focus();
+      return;
+    }
+    if (!next.selected) message.current?.focus();
+  }
+  function openUrgent() {
+    if (locked.tabs) return;
+    sidebar.close();
+    flushSync(() => show(selectTab(tabs, urgentTab)));
+    urgentHeading.current?.focus();
+  }
+  function visit(place: Place) {
+    if (!reachable(tabs, locked.tabs, place.document)) return;
+    sidebar.close();
+    flushSync(() => {
+      setLanding((previous) => land(previous, place));
+      show(selectTab(tabs, place.document));
+    });
+    scrollToPlace(place, (id) => document.getElementById(id));
+  }
+  async function requestKai(
+    text: string,
+    admitted: (messageId: string) => void,
+  ): Promise<ActionResult> {
+    const data = new FormData();
+    data.set("text", text);
+    let error =
+      "No se pudo completar la solicitud a KAI. Revisa el borrador antes de volver a enviarla.";
+    let admittedId: string | null = null;
+    let failed = false;
+    const delivered = await turns.submit(data, {
+      stayInView: true,
+      admitted: (messageId) => {
+        admittedId = messageId;
+        admitted(messageId);
+      },
+      report: (message, source) => {
+        error = message;
+        if (source === "turn") failed = true;
+      },
+    });
+    if (delivered) return { kind: "kai", messageId: delivered.messageId };
+    if (admittedId && !failed)
+      return { kind: "requested", messageId: admittedId };
+    return { kind: "error", message: error };
+  }
+  const context: DocumentContext = {
+    id: current,
+    thread,
+    offer,
+    busy: locked.navigation,
+    turnPending: pending !== null,
+    lock: turns.setUnsaved,
+    refresh,
+    requestReview: () => {
+      const data = new FormData();
+      data.set(
+        "text",
+        "Revisa la Oferta con el comité evaluador y la empresa.",
+      );
+      void turns.submit(data);
+    },
+    saveDocument: (artifact) =>
+      setData((previous) => {
+        const { parts } = previous;
+        return derive(agent, {
+          ...parts,
+          thread: { ...parts.thread, artifact },
+        });
+      }),
+    saveOffer: (saved) =>
+      setData((prev) => derive(agent, { ...prev.parts, offer: saved })),
+    workspace,
+    visit,
+    landing,
+    urgent: urgent
+      ? {
+          ...urgent,
+          heading: urgentHeading,
+          requestKai,
+          maxMessageChars: limits.maxMessageChars,
+          refresh: async (target) =>
+            (await refreshData(target)).urgent?.cards ?? [],
+        }
+      : undefined,
+  };
+  // A new conversation has no title yet; its agent names it.
+  const title = workspace.short || agent;
+  const reopenable = workspace.documents.length > 0;
+  const back = () => show(reopen(tabs, workspace.documents, urgent !== null));
+  const open: OpenTab[] = tabs.open.flatMap((tabId) => {
+    const tab = tabOf(workspace, tabId);
+    return tab ? [{ id: tabId, tab }] : [];
+  });
   return (
-    <main className="mx-auto flex h-dvh max-w-3xl flex-col gap-4 p-4">
-      <Navigation summary={thread.summary} disabled={dirty || !!pending} />
-      {demo && (
-        <p className="text-center text-sm text-muted-foreground">
-          Modo de prueba · respuestas simuladas
-        </p>
-      )}
-      <Tabs defaultValue="chat" className="min-h-0 flex-1">
-        {thread.artifact && (
-          <TabsList>
-            <TabsTrigger disabled={dirty} value="chat">
-              Conversación
-            </TabsTrigger>
-            <TabsTrigger disabled={!!pending} value="draft">
-              Borrador
-            </TabsTrigger>
-          </TabsList>
-        )}
-        <TabsContent value="chat" className="flex min-h-0 flex-col gap-3">
-          <Messages
-            thread={thread}
-            pending={pending}
-            activity={activity}
-            reply={reply}
+    <div
+      className="shell workspace"
+      data-split={shown.split}
+      data-chat-only={shown.chatOnly}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && reading) setReading(false);
+      }}
+    >
+      <AppHeader
+        start={
+          <Location
+            title={title}
+            locked={locked.navigation}
+            plan={sidebar.trigger}
+            expanded={sidebar.open}
+            togglePlan={sidebar.toggle}
           />
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Composer limits={limits} disabled={!!pending} submit={submit} />
-        </TabsContent>
-        {thread.artifact && current && (
-          <TabsContent value="draft" className="min-h-0">
-            <Editor
-              key={thread.artifact.revision}
-              base={thread.artifact}
-              id={current}
-              lock={lock}
-              refresh={() => refresh(current)}
-            />
-          </TabsContent>
+        }
+      >
+        {urgent && (
+          <UrgentBell
+            count={urgent.count}
+            open={openUrgent}
+            selected={tabs.selected === urgentTab}
+            disabled={locked.tabs}
+            button={bell}
+          />
         )}
-      </Tabs>
-    </main>
+        <VoiceControl
+          accountKey={accountKey}
+          conversationId={current}
+          agent={agent}
+          disabled={locked.composer}
+          submitVoice={submitVoice}
+        />
+        <ChatToggle
+          shown={shown}
+          reopenable={reopenable}
+          reopen={back}
+          disabled={tabs.selected === urgentTab && unsaved}
+          setChat={(next) => {
+            if (next) setReading(false);
+            setChat(next);
+          }}
+        />
+      </AppHeader>
+      <div className="panes">
+        <Sidebar state={sidebar} title={title}>
+          <Tree
+            activity={activity}
+            working={pending !== null}
+            workspace={workspace}
+            selected={tabs.selected}
+            disabled={locked.tabs}
+            visit={visit}
+            openView={(view) => {
+              sidebar.close();
+              show(selectTab(tabs, view));
+            }}
+          />
+          <div className="sidebarFooter">
+            <Account
+              disabled={locked.navigation}
+              summary={thread.summary}
+              supplier={supplier}
+            />
+          </div>
+        </Sidebar>
+        <main className="document" hidden={!shown.main}>
+          <Tabs
+            value={tabs.selected ?? ""}
+            onValueChange={(value) => setTabs(selectTab(tabs, value))}
+            className="min-h-0 flex-1 gap-0"
+          >
+            <Strip
+              open={open}
+              selected={tabs.selected}
+              locked={locked.tabs}
+              reading={reading}
+              close={(tabId) => leave(closeTab(tabs, tabId))}
+              closeAll={() => leave(closeAll(tabs))}
+              toggleReading={() => setReading(!reading)}
+            />
+            {open.map(({ id: tabId, tab }) => (
+              <TabsContent key={tabId} value={tabId} className="view">
+                {tab.framed ? (
+                  <div className="page">{tab.render(context)}</div>
+                ) : (
+                  tab.render(context)
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </main>
+        <ChatPanel
+          agent={agent}
+          shown={shown}
+          mobile={mobile}
+          hide={() => setChat(false)}
+          thread={thread}
+          pending={activity === null ? null : pending}
+          activity={activity ?? WORKING}
+          reply={reply}
+          error={error}
+          composer={
+            <Composer
+              ref={message}
+              files={thread.files}
+              agent={agent}
+              limits={limits}
+              disabled={locked.composer}
+              submit={submit}
+            />
+          }
+        />
+      </div>
+    </div>
   );
 }

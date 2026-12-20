@@ -1,0 +1,3 @@
+# Match each demo table to its published Anexo
+
+Extends [0022](0022-annexes-filled-by-ficha-path.md) and [0135](0135-supplier-edits-annex-rows.md). The example groups machinery and experience. KAI publishes separate forms. Resolve the containing Anexo from each published table and use its matching company columns. Leave the start date to the supplier. The company RUT cannot identify its representative. Both the demo and the legal analyst must leave that field for the supplier. The shared fill rule rejects identity mappings for the generated representative RUT and preserves any earlier user correction.

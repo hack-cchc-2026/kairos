@@ -1,9 +1,16 @@
-import { PostHog } from "posthog-node";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { PostHog } from "posthog-node";
+import { configuredClient } from "./posthog";
+import { logTurn } from "./logs";
+import type { AgentId, SubagentId } from "../shared/agents";
 
 type Usage = { input_tokens: number; output_tokens: number };
+export type Actor = AgentId | SubagentId;
 type Step = {
   kind: "model" | "step";
   id: string;
+  parentId: string;
+  actor: Actor;
   name: string;
   start: number;
   failed: boolean;
@@ -11,10 +18,16 @@ type Step = {
   usage?: Usage;
 };
 export class RunTrace {
+  errorCode?: import("./files").AttachmentError;
   private readonly start: number;
   private readonly steps: Step[] = [];
+  // USD a tool paid on top of tokens, such as a web search call.
+  private fees = 0;
+  // A step started while another runs becomes its child, so a subagent's work nests under its delegation.
+  private readonly parent = new AsyncLocalStorage<string>();
   constructor(
     readonly id: string,
+    private readonly agent: AgentId,
     private readonly modelName: string,
     private readonly now = Date.now,
   ) {
@@ -22,12 +35,15 @@ export class RunTrace {
   }
   private async measure<T>(
     kind: Step["kind"],
+    actor: Actor,
     name: string,
     operation: (step: Step) => Promise<T>,
   ) {
     const step: Step = {
       kind,
       id: crypto.randomUUID(),
+      parentId: this.parent.getStore() ?? this.id,
+      actor,
       name,
       start: this.now(),
       seconds: 0,
@@ -35,22 +51,39 @@ export class RunTrace {
     };
     this.steps.push(step);
     try {
-      const result = await operation(step);
+      const result = await this.parent.run(step.id, () => operation(step));
       step.failed = false;
       return result;
     } finally {
       step.seconds = (this.now() - step.start) / 1000;
     }
   }
-  step<T>(name: string, operation: () => Promise<T>) {
-    return this.measure("step", name, operation);
+  step<T>(actor: Actor, name: string, operation: () => Promise<T>) {
+    return this.measure("step", actor, name, operation);
   }
-  model<T extends { usage_metadata?: Usage }>(operation: () => Promise<T>) {
-    return this.measure("model", "model", async (step) => {
+  model<T extends { usage_metadata?: Usage }>(
+    actor: Actor,
+    operation: () => Promise<T>,
+  ) {
+    return this.measure("model", actor, actor, async (step) => {
       const result = await operation();
       step.usage = result.usage_metadata;
       return result;
     });
+  }
+  charge(usd: number) {
+    this.fees += usd;
+  }
+  feesUsd() {
+    return this.fees;
+  }
+  usage() {
+    const total = { input: 0, output: 0 };
+    for (const step of this.steps) {
+      total.input += step.usage?.input_tokens ?? 0;
+      total.output += step.usage?.output_tokens ?? 0;
+    }
+    return total;
   }
   private generation(usage?: Usage) {
     if (!usage) return { $ai_model: this.modelName };
@@ -68,9 +101,11 @@ export class RunTrace {
       timestamp: new Date(this.start),
       properties: {
         ...common,
-        $ai_span_name: "bob.turn",
+        $ai_span_name: this.agent + ".turn",
         $ai_latency: (this.now() - this.start) / 1000,
         $ai_is_error: !success,
+        actor: this.agent,
+        ...(this.errorCode ? { error_code: this.errorCode } : {}),
       },
     };
     const children = this.steps.map((step) => {
@@ -81,42 +116,31 @@ export class RunTrace {
         timestamp: new Date(step.start),
         properties: {
           ...common,
-          $ai_parent_id: this.id,
+          $ai_parent_id: step.parentId,
           $ai_span_id: step.id,
           $ai_span_name: step.name,
           $ai_latency: step.seconds,
           $ai_is_error: step.failed,
+          actor: step.actor,
           ...(model ? this.generation(step.usage) : {}),
         },
       };
     });
-    return [root, ...children];
+    const events: [typeof root, ...typeof children] = [root, ...children];
+    return events;
   }
-}
-let client: PostHog | undefined;
-function configuredClient() {
-  const key = process.env.POSTHOG_PROJECT_TOKEN;
-  if (!key) return null;
-  const region = process.env.POSTHOG_REGION;
-  if (region !== "us" && region !== "eu") return null;
-  return (client ??= new PostHog(key, {
-    host: "https://" + region + ".i.posthog.com",
-    privacyMode: true,
-    disableGeoip: true,
-    enableExceptionAutocapture: false,
-    fetchRetryCount: 0,
-    requestTimeout: 3000,
-  }));
 }
 export async function publishTrace(
   trace: RunTrace,
   success: boolean,
-  destination?: Pick<PostHog, "captureAi" | "flush"> | null,
+  destination?: Pick<PostHog, "captureAi" | "captureLog" | "flush"> | null,
 ) {
   try {
     const sink = destination === undefined ? configuredClient() : destination;
     if (!sink) return;
-    for (const event of trace.events(success)) sink.captureAi(event);
+    const events = trace.events(success);
+    logTurn(sink, events[0].properties);
+    for (const event of events) sink.captureAi(event);
     await sink.flush();
   } catch {
     console.warn("PostHog trace delivery failed");

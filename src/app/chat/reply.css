@@ -1,0 +1,99 @@
+.shell .log [data-slot="bubble-content"].reply {
+  white-space: normal;
+}
+.shell .log .reply > * + * {
+  margin-top: 0.7em;
+}
+.shell .log .reply :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.shell .log .reply > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 1.1em;
+}
+.shell .log .reply h1 {
+  font-size: 1.3em;
+}
+.shell .log .reply h2 {
+  font-size: 1.18em;
+}
+.shell .log .reply h3 {
+  font-size: 1.07em;
+}
+.shell .log .reply :is(h4, h5, h6) {
+  font-size: 1em;
+}
+.shell .log .reply :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.shell .log .reply ul {
+  list-style: disc;
+}
+.shell .log .reply ol {
+  list-style: decimal;
+}
+.shell .log .reply .task-list-item {
+  list-style: none;
+}
+.shell .log .reply li::marker {
+  color: var(--quiet);
+}
+.shell .log .reply li + li,
+.shell .log .reply li > :is(ul, ol),
+.shell .log .reply li > * + * {
+  margin-top: 0.3em;
+}
+.shell .log .reply a[href] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.shell .log .reply code {
+  padding: 0.1em 0.35em;
+  font-size: 0.9em;
+  background: var(--muted);
+  border-radius: 4px;
+}
+.shell .log .reply pre {
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--muted);
+  border-radius: 8px;
+}
+.shell .log .reply pre code {
+  padding: 0;
+  background: none;
+}
+.shell .log .reply blockquote {
+  padding-left: 12px;
+  color: var(--quiet);
+  border-left: 3px solid var(--border);
+}
+.shell .log .reply hr {
+  border-color: var(--border);
+}
+.shell .log .reply .tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.shell .log .reply .tableScroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.shell .log .reply table {
+  font-size: 0.93em;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+.shell .log .reply :is(th, td) {
+  padding: 6px 10px;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--border);
+}
+.shell .log .reply th {
+  font-weight: 600;
+  background: var(--wash);
+}

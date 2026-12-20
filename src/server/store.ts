@@ -1,8 +1,22 @@
-import { and, eq, desc, lte, sql, asc, max, gt } from "drizzle-orm";
+import {
+  and,
+  eq,
+  desc,
+  lte,
+  sql,
+  asc,
+  max,
+  gt,
+  sum,
+  exists,
+  isNull,
+} from "drizzle-orm";
 import { db } from "./db";
 import {
   conversations,
   attachments,
+  attachmentPages,
+  tenders,
   artifacts,
   messages,
   runs,
@@ -14,9 +28,15 @@ import type {
   Source,
   Draft,
 } from "../shared/contracts";
-import { Problem } from "./files";
+import { Problem, recentCitations } from "./files";
 import { turnMemory } from "./memory-store";
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+import { isAmount } from "../tenders/history";
+import { readFicha } from "./tender-store";
+import { pdfSources, uniquePriorCaseCopies } from "./prior-materials";
+import type { PriorRequest } from "../tenders/prior-case";
+import type { Usage } from "./live";
+import { bodyFromText, plainText, univerBody } from "../shared/univer";
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const active = (id: string) =>
   and(eq(runs.conversationId, id), eq(runs.status, "running"));
 export function expire(id: string, client: Tx | typeof db = db) {
@@ -32,6 +52,22 @@ async function lock(tx: Tx, id: string) {
     .where(eq(conversations.id, id))
     .for("update");
 }
+const ARTIFACT_SCHEMA_VERSION = 2;
+function artifactOf(row: typeof artifacts.$inferSelect): Artifact {
+  const { documentId, revision, author, title } = row;
+  const document =
+    row.schemaVersion === 1
+      ? bodyFromText(row.body)
+      : univerBody.parse(row.document);
+  const createdAt = row.createdAt.toISOString();
+  return { documentId, revision, author, createdAt, title, document };
+}
+const stored = ({ title, document }: Draft) => ({
+  title,
+  body: plainText(document),
+  schemaVersion: ARTIFACT_SCHEMA_VERSION,
+  document,
+});
 async function latest(id: string, client: Tx | typeof db = db) {
   const [row] = await client
     .select()
@@ -39,7 +75,16 @@ async function latest(id: string, client: Tx | typeof db = db) {
     .where(eq(artifacts.conversationId, id))
     .orderBy(desc(artifacts.revision))
     .limit(1);
-  return row ?? null;
+  return row ? artifactOf(row) : null;
+}
+function historicalAmounts(tender: Thread["tender"]) {
+  if (!tender) return;
+  const confirmed = new Set(tender.confirmed);
+  const paths = Object.keys(tender.sources).filter(isAmount);
+  return {
+    total: paths.length,
+    remaining: paths.filter((path) => !confirmed.has(path)).length,
+  };
 }
 export async function readThread(id: string): Promise<Thread> {
   await expire(id);
@@ -50,32 +95,111 @@ export async function readThread(id: string): Promise<Thread> {
     .orderBy(desc(runs.createdAt))
     .limit(1);
   const rows = await db
-    .select()
+    .select({
+      id: messages.id,
+      role: messages.role,
+      text: messages.text,
+      sources: messages.sources,
+      createdAt: messages.createdAt,
+    })
     .from(messages)
     .where(eq(messages.conversationId, id))
     .orderBy(asc(messages.position));
   const files = await db
-    .select({ name: attachments.name, messageId: attachments.messageId })
+    .select({
+      id: attachments.id,
+      name: attachments.name,
+      processing: sql<boolean>`${runs.status} = 'running'`,
+      processed: sql<boolean>`exists (select 1 from ${attachmentPages} where ${attachmentPages.attachmentId} = ${attachments.id})`,
+      messageId: attachments.messageId,
+      conversationId: attachments.conversationId,
+      originalId: sql<
+        string | null
+      >`case when ${attachments.originalSha256} is not null then ${attachments.id} end`,
+    })
     .from(attachments)
+    .innerJoin(messages, eq(attachments.messageId, messages.id))
+    .innerJoin(runs, eq(messages.runId, runs.id))
     .where(eq(attachments.conversationId, id));
+  const [{ title, summary, needRegistered }] = await db
+    .select({
+      title: conversations.title,
+      summary: conversations.summary,
+      needRegistered: sql<boolean>`${tenders.need} is not null`,
+    })
+    .from(conversations)
+    .leftJoin(
+      tenders,
+      and(
+        eq(tenders.conversationId, conversations.id),
+        eq(tenders.ownerId, conversations.userId),
+      ),
+    )
+    .where(eq(conversations.id, id));
+  const tender = await readFicha(id);
+  const sources = await pdfSources(id);
   return {
-    summary: (
-      await db
-        .select({ summary: conversations.summary })
-        .from(conversations)
-        .where(eq(conversations.id, id))
-    )[0].summary,
-    messages: rows,
+    title,
+    summary,
+    needRegistered,
+    historicalAmounts: historicalAmounts(tender),
+    messages: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
     artifact: await latest(id),
     status: status?.state ?? null,
-    files,
+    files: files.map(({ id: localId, ...file }) => ({
+      ...file,
+      pdfSource: sources.get(localId),
+    })),
+    tender,
   };
+}
+export type SavedReply = {
+  conversationId: string;
+  ownerId: string;
+  messageId: string;
+};
+export type ReplyClaim =
+  | { state: "claimed"; text: string }
+  | { state: "replay" }
+  | { state: "missing" };
+export async function claimReply(reply: SavedReply): Promise<ReplyClaim> {
+  const owned = and(
+    eq(messages.id, reply.messageId),
+    eq(messages.conversationId, reply.conversationId),
+    eq(messages.role, "assistant"),
+    exists(
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.id, reply.conversationId),
+            eq(conversations.userId, reply.ownerId),
+          ),
+        ),
+    ),
+  );
+  const [claimed] = await db
+    .update(messages)
+    .set({ speechClaimedAt: sql`now()` })
+    .where(and(owned, isNull(messages.speechClaimedAt)))
+    .returning({ text: messages.text });
+  if (claimed) return { state: "claimed", text: claimed.text };
+  const [found] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(owned);
+  return found ? { state: "replay" } : { state: "missing" };
 }
 export async function context(id: string) {
   const rows = await db
     .select({
       text: messages.text,
       role: messages.role,
+      sources: messages.sources,
       position: messages.position,
     })
     .from(messages)
@@ -83,14 +207,40 @@ export async function context(id: string) {
     .where(and(eq(messages.conversationId, id), eq(runs.status, "completed")))
     .orderBy(desc(messages.position))
     .limit(16);
-  const history = rows.reverse();
-  const files = await db
-    .select()
+  const history = rows
+    .map(({ text, role, position }) => ({ text, role, position }))
+    .reverse();
+  const pages = await db
+    .select({
+      id: attachments.id,
+      name: attachments.name,
+      text: attachmentPages.text,
+    })
     .from(attachments)
+    .innerJoin(
+      attachmentPages,
+      eq(attachmentPages.attachmentId, attachments.id),
+    )
     .where(eq(attachments.conversationId, id))
-    .orderBy(asc(attachments.createdAt));
+    .orderBy(
+      asc(attachments.createdAt),
+      asc(attachments.id),
+      asc(attachmentPages.page),
+    );
+  const files = new Map<string, DocumentText>();
+  for (const { id, name, text } of pages) {
+    const file = files.get(id) ?? { id, name, pages: [] };
+    file.pages.push(text);
+    files.set(id, file);
+  }
   const memory = await turnMemory(id, history[0]?.position);
-  return { history, files, ...memory };
+  const visible = [...files.values()];
+  return {
+    history,
+    files: visible,
+    recentCitations: recentCitations(rows, visible),
+    ...memory,
+  };
 }
 type TurnInput = {
   requestId: string;
@@ -99,7 +249,12 @@ type TurnInput = {
   model: string;
   timeoutMs: number;
 };
-export function admit(id: string, input: TurnInput, files: DocumentText[]) {
+export function admit(
+  id: string,
+  input: TurnInput,
+  files: DocumentText[],
+  prior?: PriorRequest,
+) {
   return db.transaction(async (tx) => {
     await lock(tx, id);
     await expire(id, tx);
@@ -114,14 +269,16 @@ export function admit(id: string, input: TurnInput, files: DocumentText[]) {
     if (existing) return { duplicate: true as const, run: existing };
     const [busy] = await tx.select().from(runs).where(active(id));
     if (busy) throw new Problem(409, "Ya hay un turno en curso.");
-    return insertTurn(tx, id, input, files);
+    const recovered = await uniquePriorCaseCopies(tx, id, prior);
+    const turn = await insertTurn(tx, id, input, [...files, ...recovered]);
+    return { ...turn, recovered: recovered.length > 0 };
   });
 }
 async function insertTurn(
   tx: Tx,
   id: string,
   input: TurnInput,
-  files: DocumentText[],
+  files: StoredFile[],
 ) {
   const { text, timeoutMs, ...data } = input;
   const [run] = await tx
@@ -141,10 +298,7 @@ async function insertTurn(
     .insert(messages)
     .values({ conversationId: id, runId: run.id, text, position, role: "user" })
     .returning();
-  for (const file of files)
-    await tx
-      .insert(attachments)
-      .values({ ...file, conversationId: id, messageId: message.id });
+  await insertFiles(tx, message, files);
   await tx
     .update(conversations)
     .set({
@@ -178,20 +332,20 @@ export async function saveRevision(
     const [updated] = await tx
       .insert(artifacts)
       .values({
-        title: value.title,
-        body: value.body,
+        ...stored(value),
         documentId,
         revision: revision + 1,
         conversationId: id,
         author: "user",
       })
       .returning();
-    return updated;
+    return artifactOf(updated);
   });
 }
-type Completion = {
+// Tokens and cost of a turn, saved whether it completes or fails.
+export type Spent = { usage: Usage; costUsd: number };
+type Completion = Spent & {
   text: string;
-  usage?: unknown;
   sources: Source[];
   draft?: Draft;
   base: Artifact | null;
@@ -205,7 +359,12 @@ export function complete(
     await lock(tx, conversationId);
     const [changed] = await tx
       .update(runs)
-      .set({ status: "completed", finishedAt: new Date(), usage: result.usage })
+      .set({
+        status: "completed",
+        finishedAt: new Date(),
+        usage: result.usage,
+        costUsd: result.costUsd,
+      })
       .where(
         and(
           eq(runs.id, runId),
@@ -231,6 +390,14 @@ export function complete(
     return reply.id;
   });
 }
+function assertUnchanged(current: Artifact | null, base: Artifact | null) {
+  if (current?.revision !== base?.revision)
+    throw new Problem(409, "El borrador cambió durante el turno.");
+}
+const nextRevision = (current: Artifact | null) => ({
+  documentId: current?.documentId ?? crypto.randomUUID(),
+  revision: (current?.revision ?? 0) + 1,
+});
 async function writeDraft(
   tx: Tx,
   id: string,
@@ -239,23 +406,135 @@ async function writeDraft(
   result: Completion,
 ) {
   const current = await latest(id, tx);
-  if (current?.revision !== result.base?.revision)
-    throw new Problem(409, "El borrador cambió durante el turno.");
-  await tx
-    .insert(artifacts)
-    .values({
-      ...draft,
-      conversationId: id,
-      runId,
-      sources: result.sources,
-      documentId: current?.documentId ?? crypto.randomUUID(),
-      revision: (current?.revision ?? 0) + 1,
-      author: "assistant",
-    });
+  assertUnchanged(current, result.base);
+  await tx.insert(artifacts).values({
+    ...stored(draft),
+    conversationId: id,
+    runId,
+    sources: result.sources,
+    ...nextRevision(current),
+    author: "assistant",
+  });
 }
-export function fail(runId: string) {
-  return db
+export async function fail(
+  runId: string,
+  spent: Spent,
+  code?: import("./files").AttachmentError,
+) {
+  await db
     .update(runs)
-    .set({ status: "failed", finishedAt: new Date(), errorCode: "interrupted" })
+    .set({
+      status: "failed",
+      finishedAt: new Date(),
+      errorCode: code ?? "interrupted",
+    })
     .where(and(eq(runs.id, runId), eq(runs.status, "running")));
+  // A timed-out run is already failed but its tokens still count against the cap.
+  await db.update(runs).set(spent).where(eq(runs.id, runId));
+}
+export async function spentUsd() {
+  const [row] = await db.select({ total: sum(runs.costUsd) }).from(runs);
+  return Number(row.total ?? 0);
+}
+
+export async function originalRecord(
+  conversationId: string,
+  attachmentId: string,
+) {
+  const [file] = await db
+    .select({ name: attachments.name, digest: attachments.originalSha256 })
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.conversationId, conversationId),
+        eq(attachments.id, attachmentId),
+      ),
+    );
+  if (!file?.digest) throw new Problem(404, "Original no disponible.");
+  return { name: file.name, digest: file.digest };
+}
+
+type StoredFile = DocumentText & {
+  originalSha256?: string;
+  sourceAttachmentId?: string;
+};
+async function insertFiles(
+  tx: Tx,
+  message: typeof messages.$inferSelect,
+  files: StoredFile[],
+  pagesOnly = false,
+) {
+  for (const {
+    id: attachmentId,
+    name,
+    pages,
+    originalSha256,
+    sourceAttachmentId,
+  } of files) {
+    if (!pagesOnly)
+      await tx.insert(attachments).values({
+        originalSha256,
+        sourceAttachmentId,
+        id: attachmentId,
+        name,
+        conversationId: message.conversationId,
+        messageId: message.id,
+      });
+    if (!pages.length) continue;
+    await tx
+      .insert(attachmentPages)
+      .values(pages.map((text, i) => ({ attachmentId, page: i + 1, text })));
+  }
+}
+
+export function saveScans(
+  message: typeof messages.$inferSelect,
+  files: StoredFile[],
+  pagesOnly = false,
+) {
+  return db.transaction(async (tx) => {
+    await lock(tx, message.conversationId);
+    const [running] = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.id, message.runId),
+          active(message.conversationId),
+          gt(runs.deadline, sql`clock_timestamp()`),
+        ),
+      )
+      .for("update");
+    if (!running) throw new Problem(409, "Turno vencido.");
+    await insertFiles(tx, message, files, pagesOnly);
+  });
+}
+
+export function reserveScan(runId: string, fee: number, cap: number) {
+  return db.transaction(async (tx) => {
+    // Serialize scan reservations across conversations, including uncertain charges.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('reducto'))`);
+    const [row] = await tx.select({ total: sum(runs.costUsd) }).from(runs);
+    const remaining = cap - Number(row.total ?? 0);
+    if (fee >= remaining)
+      throw new Problem(
+        429,
+        "El PDF supera el saldo disponible.",
+        "OCR_BUDGET",
+      );
+    const [reserved] = await tx
+      .update(runs)
+      .set({ costUsd: fee })
+      .where(
+        and(
+          eq(runs.id, runId),
+          eq(runs.status, "running"),
+          eq(runs.costUsd, 0),
+          gt(runs.deadline, sql`clock_timestamp()`),
+        ),
+      )
+      .returning({ id: runs.id });
+    if (!reserved) throw new Problem(409, "Turno vencido o ya procesado.");
+    return remaining;
+  });
 }

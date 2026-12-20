@@ -8,4 +8,9 @@ next-env.d.ts
 .DS_Store
 
 test-results/
+eval-results/
 playwright-report/
+
+# Operator credentials for the hosted demo
+demo-accounts.json
+bob-demo-accounts.json

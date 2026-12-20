@@ -2,12 +2,16 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { defineLimits } from "../src/profile/limits";
 import { extractPages } from "../src/server/files";
 import { start } from "../src/server/turn";
-import { admit, context, fail, complete } from "../src/server/store";
+import { publishTrace } from "../src/server/trace";
+import { admit, context, fail, complete, spentUsd } from "../src/server/store";
 import { runTurn } from "../src/server/agent";
 import { z } from "zod";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
-vi.mock("../src/server/access", () => ({ session: vi.fn(async () => "user") }));
+const viewer = { userId: "user", agent: "kai" } as const;
+vi.mock("../src/server/access", () => ({
+  session: vi.fn(async () => ({ userId: "user", agent: "kai" })),
+}));
 vi.mock("../src/server/agent", () => ({
   runTurn: vi.fn(async () => ({ text: "ok", refs: [] })),
 }));
@@ -21,6 +25,7 @@ vi.mock("../src/server/store", () => ({
   context: vi.fn(async () => ({ files: [], history: [] })),
   complete: vi.fn(async () => "reply"),
   fail: vi.fn(),
+  spentUsd: vi.fn(async () => 0),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -36,14 +41,16 @@ afterEach(() => {
 vi.mock("../src/profile", async () => {
   const { defineLimits } = await import("../src/profile/limits");
   return {
-    profile: {
-      limits: defineLimits({
-        maxFiles: 1,
-        maxFileMiB: 1,
-        maxMessageChars: 4,
-        maxFileChars: 5,
-        timeoutMs: 15000,
-      }),
+    profiles: {
+      kai: {
+        limits: defineLimits({
+          maxFiles: 1,
+          maxFileMiB: 1,
+          maxMessageChars: 4,
+          maxFileChars: 5,
+          timeoutMs: 15000,
+        }),
+      },
     },
   };
 });
@@ -120,49 +127,102 @@ function turn(text: string, files: string[], size = 1000) {
   });
 }
 it("applies the server profile before admission, ignoring client overrides", async () => {
-  await expect(start(turn("abcde", []), "id", "user")).rejects.toThrow(
+  await expect(start(turn("abcde", []), "id", viewer)).rejects.toThrow(
     z.ZodError,
   );
-  await expect(start(turn("abcd", ["a", "b"]), "id", "user")).rejects.toThrow(
+  await expect(start(turn("abcd", ["a", "b"]), "id", viewer)).rejects.toThrow(
     z.ZodError,
   );
   await expect(
-    start(turn("abcd", ["123456"]), "id", "user"),
+    start(turn("abcd", ["123456"]), "id", viewer),
   ).rejects.toMatchObject({ status: 413 });
   await expect(
-    start(turn("abcd", [], 2 * 1024 ** 2 + 1), "id", "user"),
+    start(turn("abcd", [], 2 * 1024 ** 2 + 1), "id", viewer),
   ).rejects.toMatchObject({ status: 413 });
   expect(admit).not.toHaveBeenCalled();
 });
 it("uses only the time remaining on the saved deadline after admission", async () => {
   const timeout = vi.spyOn(AbortSignal, "timeout");
-  const response = await start(turn("abcd", ["12345"]), "id", "user");
+  const response = await start(turn("abcd", ["12345"]), "id", viewer);
   expect(await response.text()).toContain("event: completed");
   expect(admit).toHaveBeenCalledWith(
     "id",
     expect.objectContaining({ timeoutMs: 15000 }),
     [expect.objectContaining({ pages: ["12345"] })],
+    undefined,
   );
   expect(timeout).toHaveBeenCalledWith(14000);
   expect(complete).toHaveBeenCalledOnce();
 });
 it("does not start work on an expired turn", async () => {
   vi.setSystemTime(15000);
-  const response = await start(turn("abcd", []), "id", "user");
+  const response = await start(turn("abcd", []), "id", viewer);
   expect(await response.text()).toContain("event: failed");
-  expect(fail).toHaveBeenCalledWith("run");
+  expect(fail).toHaveBeenCalledWith(
+    "run",
+    {
+      usage: { input: 0, output: 0 },
+      costUsd: 0,
+    },
+    undefined,
+  );
   expect(context).not.toHaveBeenCalled();
   expect(runTurn).not.toHaveBeenCalled();
 });
-it("does not start a model call after cancellation during context loading", async () => {
-  const stop = new AbortController();
-  vi.mocked(context).mockImplementationOnce(async () => {
-    stop.abort();
-    return { files: [], history: [], summary: "", accountNotes: undefined };
+it("keeps an admitted turn running and reports its outcome once after the browser disconnects", async () => {
+  const loading = Promise.withResolvers<Awaited<ReturnType<typeof context>>>();
+  vi.mocked(context).mockReturnValueOnce(loading.promise);
+  const reload = new AbortController();
+  const req = new Request(turn("abcd", []), { signal: reload.signal });
+  const responseClosed = new Set<() => Promise<void>>();
+  const sink = { captureAi: vi.fn(), captureLog: vi.fn(), flush: vi.fn() };
+  const response = await start(req, "id", viewer, {
+    after: (callback) => responseClosed.add(callback),
+    publishTrace: (trace, success) => publishTrace(trace, success, sink),
   });
-  const req = new Request(turn("abcd", []), { signal: stop.signal });
-  const response = await start(req, "id", "user");
-  expect(await response.text()).toContain("event: failed");
-  expect(runTurn).not.toHaveBeenCalled();
-  expect(complete).not.toHaveBeenCalled();
+  reload.abort();
+  await response.body?.cancel();
+  const published = Promise.all([...responseClosed].map((after) => after()));
+  loading.resolve({
+    recentCitations: [],
+    files: [],
+    history: [],
+    summary: "",
+    accountNotes: undefined,
+  });
+  await published;
+  expect(complete).toHaveBeenCalledOnce();
+  expect(fail).not.toHaveBeenCalled();
+  expect(sink.captureLog).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: "agent_turn",
+      attributes: expect.objectContaining({ run_id: "run", success: true }),
+    }),
+  );
+});
+function live(capUsd: string) {
+  vi.stubEnv("AGENT_MODE", "live");
+  vi.stubEnv("OPENAI_MODEL", "gpt-test");
+  vi.stubEnv("OPENAI_API_KEY", "key");
+  vi.stubEnv("OPENAI_INPUT_USD_PER_MTOK", "2");
+  vi.stubEnv("OPENAI_OUTPUT_USD_PER_MTOK", "8");
+  vi.stubEnv("SPEND_CAP_USD", capUsd);
+}
+it("refuses a live turn once the deployment spent its cap", async () => {
+  live("5");
+  vi.mocked(spentUsd).mockResolvedValueOnce(5);
+  await expect(start(turn("abcd", []), "id", viewer)).rejects.toMatchObject({
+    status: 429,
+  });
+  expect(admit).not.toHaveBeenCalled();
+});
+it("hands the remaining budget to a live turn", async () => {
+  live("5");
+  vi.mocked(spentUsd).mockResolvedValueOnce(2);
+  const response = await start(turn("abcd", []), "id", viewer);
+  expect(await response.text()).toContain("event: completed");
+  expect(vi.mocked(runTurn).mock.calls[0][6]).toEqual({
+    price: { inputUsdPerMTok: 2, outputUsdPerMTok: 8 },
+    remainingUsd: 3,
+  });
 });

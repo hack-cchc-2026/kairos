@@ -1,0 +1,2 @@
+ALTER TABLE "bob"."offer_history" ADD COLUMN "acknowledged_ids" text[];--> statement-breakpoint
+ALTER TABLE "bob"."offer_history" ADD CONSTRAINT "history_acknowledgement" CHECK (("bob"."offer_history"."part" is not distinct from 'submit')=("bob"."offer_history"."acknowledged_ids" is not null));

@@ -1,0 +1,41 @@
+# Partidas, Criterios and the prices of an Oferta are stored in tables
+
+_Accepted 2026-12-19. Extends [0015](0015-one-postgresql-schema-per-agent.md), [0018](0018-tender-and-offer-parts-and-publishing-rules.md), [0023](0023-offer-writes-build-on-the-stored-revision.md) and [0024](0024-offer-priced-from-sealed-quotes-and-sent-by-the-person.md). Replaces, for the Partidas, the Criterios and the prices of an Oferta, the rule of [0011](0011-published-format-is-immutable.md) that a Licitación and an Oferta are stored as one JSON document._
+
+A Licitación and an Oferta are each one JSONB document that Zod validates on the server. The Partidas, the Criterios and the unit prices are what both agents price and score, yet the database does not tie a price to a Partida of the Oferta's own Licitación, keep a weight in range or stop a quantity from being a value and a Pendiente at once. Structural integrity in PostgreSQL comes first for that data. These three move into tables in their agent's schema, and the rest of each document stays in JSONB.
+
+**Three tables.**
+
+- `kai.tender_items` has one row per Partida, keyed by `(tender_id, id)`, where `id` is the id the Licitación publishes for it. It holds the position, unique within the Licitación, the description, the unit, the specifications, a `numeric` `quantity` checked above zero and a `quantity_pending`.
+- `kai.tender_criteria` has one row per Criterio, keyed by `(tender_id, id)`. It holds the position, the name, a `numeric` `weight` checked between 0.01 and 100, the formula and the description. The tie-break rule stays in the document, because it belongs to the Criterios as a whole.
+- `bob.offer_items` has one row per Partida of the oferta económica, keyed by `(offer_id, item_id)`. It holds a `bigint` `unit_price` checked non-negative, a `unit_price_pending` and the APU as JSONB, null while the Partida has none. Sending still requires the APU ([0024](0024-offer-priced-from-sealed-quotes-and-sent-by-the-person.md)). The price is a `bigint` because a Partida priced as one global unit can pass the 2,147,483,647 pesos an `integer` holds. The row also carries `tender_id`, only to close two composite foreign keys: `(tender_id, item_id)` to `kai.tender_items` and `(offer_id, tender_id)` to `bob.offers`, which gains a unique `(id, tender_id)` as their target. Together they let a price exist only for a Partida of the Oferta's own Licitación.
+
+Rows belong to their document. Deleting a draft Licitación or Oferta deletes its rows. A Partida that an Oferta prices cannot be deleted.
+
+**A Pendiente sits beside its typed column.** `quantity` and `unitPrice` take a value or, in its place, a Pendiente. Each becomes two columns, the typed value and the Pendiente as JSONB, with a check that exactly one of them is not null, such as `num_nonnulls(quantity, quantity_pending) = 1`. [0018](0018-tender-and-offer-parts-and-publishing-rules.md) rejected nullable fields beside a list of Pendientes because a field could be empty with no Pendiente, or filled and pending at once. The check makes both states unrepresentable, so 0018's rule holds and the database now enforces it. Zod still validates the Pendiente inside the JSONB.
+
+KAI's format, which lands before this change, also lets a Partida's description and unit ([0026](0026-history-analyst-rebuilds-the-ficha-from-cited-facts.md)) and a Criterio's formula be a Pendiente, and lists in `sources` the places a Criterio takes its evidence from. Each of those values gets the same pair of columns, and `sources` is a JSONB column of `kai.tender_criteria`.
+
+**The rest stays in JSONB.** In the Licitación: the Requerimiento, the Licitación anterior, the general data, KAI's costing and APU, the Tramo, the Cronograma, the Presupuesto disponible, the Requisitos, the Bases, the Anexos, the technical sections, the Hallazgos, the Visaciones and the private `sources` of KAI's format. In the Oferta: the Viabilidad, the filled Anexos, the oferta técnica and the Dudas.
+
+**The contract does not change.** The server assembles each document from its rows and its JSONB, so `publicTender` and the Oferta format derived from the published Partidas stay as they are, and every writer still writes whole parts. Writing `items`, `criteria` or `economic` replaces that part's rows in the transaction that holds the parent row's lock, as every write does today ([0023](0023-offer-writes-build-on-the-stored-revision.md)), and updates the parent's `updated_at`, so the revision changes on every write. The Partidas and the oferta económica live wholly in rows, so they have no empty form: with no rows, the part reads as absent. A draft's empty list of Partidas, which 0026 allows, therefore reads as a missing part, and publishing refuses both.
+
+**Who guarantees what.** PostgreSQL guarantees the relationships, the ranges, the exactly-one rule and immutability. The server keeps the rules that reach into JSONB, where no foreign key can point: the weights adding up to 100 and the tie-break rule, which KAI's format reports as blocking Hallazgos of the consistency review ([0029](0029-consistency-review-as-pure-rules-citing-by-element-id.md)), the `criterionId` of Anexo fields and technical sections, and the places a Criterio lists in `sources`. KAI's costing keys its APU by Partida id inside JSONB, so those keys have no foreign key either.
+
+Publishing also requires at least one Partida, as 0026 states. Until now an empty list published, and an Oferta on it had nothing to price.
+
+**Immutability reaches the rows.** A trigger on each child table rejects an insert, update or delete while its Licitación is published or its Oferta submitted. It reads the parent's status `FOR SHARE`, so a row cannot slip in while another transaction publishes or sends. Publishing and sending change only the parent row, once its rows are in place. If publishing ever writes rows, it writes them before changing the status, in the same transaction. The triggers of 0018 on `kai.tenders` and `bob.offers` stay.
+
+**Format and migration.** The Licitación and the Oferta move to their next `schema_version`, and a forward migration moves the Partidas, the Criterios and the prices out of the JSONB into the rows. Published Licitaciones and sent Ofertas are frozen by trigger, but the migration changes their representation and not their content. It disables those triggers inside its own transaction, whose lock keeps every other write out while they are off, and enables them again before committing. Before it commits, it checks that every document assembled from rows and JSONB equals the stored one, reading an empty list of Partidas or an empty oferta económica as absent. Any difference fails the migration and leaves the database as it was. It should run before the first production deploy ([0035](0035-production-on-railway.md)).
+
+## Considered options
+
+- Everything in JSONB, with expression indexes for lookups. Rejected because the structural integrity of what both agents price comes first. An index finds a value, but it cannot tie a price to a Partida or keep a weight in range.
+- A full relational model. Rejected because the Anexos are dynamic forms, and normalizing clauses, fields and Insumos costs more than it protects.
+- Nullable columns with a separate list of Pendientes. Still rejected, for 0018's reason: a value could be missing with no Pendiente, or present and pending at once.
+
+## Consequences
+
+The history of [0032](0032-history-of-tender-and-offer-writes.md) stores the whole document, rows included, as the server assembles it. The permission table of writers does not change here; [0033](0033-offer-prepared-by-area-and-reviewed-by-two-advocates.md) changes it. The KAI and Bob stores that write the Partidas, the Criterios or the oferta económica change, KAI's reconstruction among them, and so does every read that parses a stored Licitación or Oferta. The PostgreSQL suite tests the new constraints and triggers.
+
+Two glossary terms change with the implementation. Publicar also requires at least one Partida. A Partida is identified by the id the Licitación publishes, and its position is the published order. No new term appears: the tables reuse `items` and `criteria`.

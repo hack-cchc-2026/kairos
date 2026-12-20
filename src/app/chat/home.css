@@ -1,0 +1,35 @@
+.shell.home .available button {
+  min-height: 44px;
+}
+.shell.home .homeEmpty {
+  margin-top: 48px;
+  padding: 44px 24px;
+  border: 1px dashed var(--border);
+}
+.shell.home .available {
+  display: grid;
+  grid-template-columns: 1fr 170px auto;
+  align-items: center;
+  gap: 15px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.shell.home .availableNone {
+  padding: 22px 0;
+  color: var(--quiet);
+}
+
+@media (max-width: 699px) {
+  .shell.home .homeEmpty {
+    margin-top: 33px;
+    padding: 32px 16px;
+  }
+  .shell.home .available {
+    grid-template-columns: 1fr auto;
+    gap: 8px 10px;
+    padding: 16px 0;
+  }
+  .shell.home .available .date {
+    text-align: left;
+  }
+}

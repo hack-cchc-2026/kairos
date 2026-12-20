@@ -1,0 +1,5 @@
+# Exercise both reviews on the published demo
+
+Extends [0046](0046-bob-demo-prepares-by-area-before-the-adversarial-review.md) and [0093](0093-private-advocates.md). The original single-item example leaves the second Partida with the same unit and the read-only tables unreachable. In demo mode an explicit request for all Partidas applies the stated hourly yield to each matching unit, fills the sample experience and machinery tables through Ficha mappings, and initializes Dudas without replacing earlier entries. The person supplies missing text and confirms prices.
+
+Bob derives the three Etapas from preparation parts and submission issues. When ready, «Revisa la Oferta» runs each advocate's read and write tools. The simulated committee flags a negative required acceptance of the bases and the company asks the person to check the margin. These deterministic examples exercise the workflow without a provider. Live assessments remain model judgments. The write policy itself has no Etapa gate.

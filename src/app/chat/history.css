@@ -1,0 +1,186 @@
+/*
+ * Activity view for a tender or an offer.
+ * (examples/workspaces/{Kai,Bob}.html). Every rule sits under .shell .history.
+ */
+
+.shell .history {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+.shell .history svg {
+  stroke-width: 1.8px;
+}
+.shell .history .historyHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 22px clamp(18px, 4cqw, 42px) 14px;
+}
+.shell .history .historyHeading h2 {
+  font-size: clamp(19px, 3cqw, 23px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.shell .history .historyHeading span {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.shell .history .stages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 0 clamp(12px, 3cqw, 34px) 15px;
+  border-bottom: 1px solid var(--border);
+}
+.shell .history .stages button {
+  height: 29px;
+  padding-inline: 9px;
+  font-size: 12px;
+}
+.shell .history .stages button[aria-pressed="true"] {
+  color: var(--active);
+  background: var(--sky);
+}
+.shell .history .historyScroll {
+  flex: 1;
+  min-height: 0;
+  padding: 22px clamp(18px, 4cqw, 42px) 54px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shell .history ol {
+  margin: 0 0 0 5px;
+  list-style: none;
+}
+.shell .history li {
+  position: relative;
+  padding: 0 0 24px 18px;
+  border-left: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.shell .history li:last-child {
+  border-color: transparent;
+}
+.shell .history li::before {
+  position: absolute;
+  top: 7px;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  content: "";
+  background: var(--quiet);
+  border-radius: 50%;
+}
+.shell .history li:first-child::before {
+  background: var(--active);
+}
+.shell .history .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 9px;
+  line-height: 1.25;
+}
+.shell .history .who strong {
+  font-size: 13px;
+}
+.shell .history .who time {
+  order: 3;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.shell .history small,
+.shell .history time {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.shell .history h3 {
+  margin: 8px 0 4px;
+  font-size: 15px;
+  font-weight: 580;
+}
+.shell .history li p,
+.shell .history .emptyLog {
+  color: var(--quiet);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+.shell .history .links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+}
+.shell .history .links button,
+.shell .history .compare {
+  max-width: 100%;
+  height: auto;
+  padding: 6px 8px;
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 480;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+.shell .history .links button span {
+  overflow-wrap: anywhere;
+}
+.shell .history .compare[data-state="open"] svg {
+  transform: rotate(90deg);
+}
+.shell .history .changes {
+  padding: 10px;
+  font-size: 12px;
+  background: var(--wash);
+  border-radius: 9px;
+}
+.shell .history .changes p {
+  margin-bottom: 7px;
+  color: var(--foreground);
+  font-size: 12px;
+}
+
+@container (max-width: 520px) {
+  .shell .history .historyHeading {
+    flex-direction: column;
+    gap: 1px;
+    margin-top: 14px;
+    margin-bottom: 9px;
+  }
+  .shell .history .stages {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    padding-bottom: 8px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .shell .history .stages button {
+    flex: none;
+  }
+  .shell .history li {
+    padding-left: 14px;
+  }
+  .shell .history .who {
+    row-gap: 4px;
+  }
+  .shell .history .who small {
+    order: 4;
+    width: 100%;
+  }
+}
+@media (max-width: 699px) {
+  .shell .history .stages button,
+  .shell .history .links button,
+  .shell .history .compare {
+    min-height: 44px;
+  }
+}

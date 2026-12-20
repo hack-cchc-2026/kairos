@@ -1,5 +1,8 @@
 import { RunTrace } from "./trace";
 import type { AgentProfile } from "../profile";
+import type { Budget } from "./live";
+import { toBody, toContent } from "./document-content";
+import { bodyFromText } from "../shared/univer";
 import type {
   Artifact,
   DocumentText,
@@ -9,11 +12,16 @@ import type {
   Message,
 } from "../shared/contracts";
 export type Input = {
+  recovered?: boolean;
+  runId?: string;
+  conversationId: string;
+  ownerId: string;
   summary?: string;
   accountNotes?: string;
   text: string;
   history: Pick<Message, "role" | "text">[];
   files: DocumentText[];
+  recentCitations?: Citation[];
   artifact: Artifact | null;
 };
 export type Emit = (event: Update) => void;
@@ -21,21 +29,24 @@ export type Result = {
   text: string;
   draft?: Draft;
   refs: Citation[];
-  usage?: { input: number; output: number };
 };
-function sampleDraft(input: Input, body: string) {
-  if (input.artifact)
+const documentRequest = /\bdocumento editable\b/i;
+const paragraphsOf = (text: string) =>
+  toContent(bodyFromText(text)).map(({ runs }) => ({ runs }));
+function sampleDraft(input: Input, text: string): Draft | undefined {
+  const base = input.artifact;
+  if (base)
     return {
-      title: input.artifact.title,
-      body: input.artifact.body + "\n" + input.text,
+      title: base.title,
+      document: toBody(
+        [...toContent(base.document), ...paragraphsOf(input.text)],
+        base.document,
+      ),
     };
-  if (/borrador|draft/i.test(input.text)) return { title: "Borrador", body };
+  if (/borrador|draft/i.test(input.text) || documentRequest.test(input.text))
+    return { title: "Borrador", document: toBody(paragraphsOf(text)) };
 }
-async function demo(
-  input: Input,
-  signal: AbortSignal,
-  emit: Emit,
-): Promise<Result> {
+function echo(input: Input, profile: AgentProfile, emit: Emit): Result {
   const file = input.files.at(-1);
   const quote = file?.pages[0]?.trim().slice(0, 300);
   if (file && quote) emit({ type: "activity", label: "Leyendo " + file.name });
@@ -43,24 +54,73 @@ async function demo(
   const draft = sampleDraft(input, quote || input.text);
   const text = draft
     ? "Borrador de prueba guardado."
-    : "Modo de prueba · " + (quote || input.text);
+    : profile.name + " · Modo de prueba · " + (quote || input.text);
+  return { text, draft, refs };
+}
+async function demoResult(
+  input: Input,
+  profile: AgentProfile,
+  signal: AbortSignal,
+  emit: Emit,
+): Promise<Result> {
+  const scripted =
+    !documentRequest.test(input.text) &&
+    (await profile.demo?.(input, signal, emit));
+  return scripted
+    ? {
+        ...scripted,
+        text: profile.name + " · Modo de prueba · " + scripted.text,
+      }
+    : echo(input, profile, emit);
+}
+async function streamWords(text: string, signal: AbortSignal, emit: Emit) {
   for (const word of text.match(/\S+\s*/g) ?? []) {
     signal.throwIfAborted();
     emit({ type: "delta", text: word });
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  return { text, draft, refs };
 }
+async function demo(
+  input: Input,
+  profile: AgentProfile,
+  signal: AbortSignal,
+  emit: Emit,
+): Promise<Result> {
+  const result = await demoResult(input, profile, signal, emit);
+  await streamWords(result.text, signal, emit);
+  return result;
+}
+async function directCommand(
+  profile: AgentProfile,
+  input: Input,
+  signal: AbortSignal,
+  emit: Emit,
+) {
+  signal.throwIfAborted();
+  const result = await profile.command?.(input, signal, emit);
+  if (result) emit({ type: "delta", text: result.text });
+  return result;
+}
+
 export async function runTurn(
   input: Input,
   profile: AgentProfile,
   signal: AbortSignal,
   emit: Emit,
   mode: string,
-  trace = new RunTrace(crypto.randomUUID(), process.env.OPENAI_MODEL ?? mode),
-) {
+  trace = new RunTrace(
+    crypto.randomUUID(),
+    profile.id,
+    process.env.OPENAI_MODEL ?? mode,
+  ),
+  budget?: Budget,
+): Promise<Result> {
+  const command = await directCommand(profile, input, signal, emit);
+  if (command) return command;
   if (mode === "demo")
-    return trace.step("demo", () => demo(input, signal, emit));
+    return trace.step(profile.id, "demo", () =>
+      demo(input, profile, signal, emit),
+    );
   const { invoke } = await import("./model");
-  return invoke(input, profile, signal, emit, trace);
+  return invoke(input, profile, signal, emit, trace, budget);
 }

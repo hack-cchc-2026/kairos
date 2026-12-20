@@ -1,0 +1,811 @@
+/*
+ * Workspace shell, ported from examples/workspaces/{Kai,Bob}.html.
+ * Every rule sits under .shell so short names such as .top or .chat cannot
+ * leak into other screens. Rules are unlayered on purpose: they win over the
+ * Tailwind utilities of the shared primitives they restyle.
+ */
+
+.shell {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.shell b,
+.shell strong {
+  font-weight: 600;
+}
+.shell button:not(:disabled) {
+  cursor: pointer;
+}
+.shell .top svg,
+.shell .strip svg {
+  stroke-width: 1.8px;
+  width: 15px;
+  height: 15px;
+}
+
+/* Header */
+.shell .top {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 52px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+.shell .top > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.shell .top [data-slot="button"][data-variant="ghost"] {
+  transition-property: transform, translate;
+}
+.shell .top b,
+.shell .top h1 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell .utilities {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+/* Workspace */
+.shell.workspace {
+  display: flex;
+  flex-direction: column;
+  height: max(560px, 100dvh);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--foreground);
+  background: var(--background);
+}
+.shell .panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.shell .document {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Tab strip */
+.shell .strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 47px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+}
+.shell .tabs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  overflow-x: auto;
+  background: none;
+  border-radius: 0;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 12px), #0000);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 12px), #0000);
+}
+.shell .tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  color: var(--quiet);
+  border-radius: 7px;
+}
+.shell .tab:has([data-state="active"]) {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.shell .tab [role="tab"] {
+  flex: none;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 490;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.shell .tab [role="tab"]::after {
+  display: none;
+}
+.shell .tab [data-state="active"] svg {
+  color: var(--active);
+}
+.shell .tab button:last-child:not(:first-child) {
+  width: 25px;
+  height: 26px;
+  color: var(--quiet);
+}
+.shell .tab button:last-child:not(:first-child) svg {
+  width: 12px;
+}
+.shell .view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shell .page {
+  width: 100%;
+  max-width: 810px;
+  margin: auto;
+  padding: clamp(28px, 3.4vw, 56px) clamp(25px, 4.2vw, 74px) 55px;
+}
+
+/* Conversation panel */
+.shell .chat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--chat-width);
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+.shell .log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.shell .log [data-slot="message-scroller-content"] {
+  gap: 23px;
+  padding: 25px 20px 14px;
+}
+.shell .log [data-slot="bubble"] {
+  max-width: 94%;
+}
+.shell .log [data-slot="bubble"][data-variant="ghost"] {
+  max-width: 100%;
+}
+.shell .log [data-slot="bubble-content"] {
+  font-size: 14.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.shell .chat footer {
+  position: relative;
+  padding: 10px 16px 17px;
+}
+.shell .chat [data-slot="input-group"] {
+  padding: 3px;
+  background: var(--wash);
+  border-radius: 16px;
+  box-shadow: none;
+}
+.shell .chat [data-slot="input-group"]:has(:disabled) {
+  opacity: 1;
+}
+.shell .chat [data-slot="input-group"] textarea {
+  min-height: 66px;
+  max-height: 140px;
+  font-size: 14px;
+  background: none;
+  box-shadow: none;
+}
+.shell .chat textarea::placeholder {
+  color: var(--quiet);
+}
+.shell .chat [data-slot="input-group-addon"] {
+  padding: 3px 6px 6px;
+}
+.shell .chat [type="submit"] {
+  border-radius: 100%;
+}
+
+/* Header start of every conversation: plan, way back, short title. */
+.shell .top > div:first-child:has(.short) {
+  gap: 4px;
+  max-width: calc(50% - 105px);
+}
+.shell .top > div:first-child > a {
+  flex: none;
+}
+.shell .top .short {
+  margin-left: 6px;
+}
+
+/* The left sidebar, plan and documents over the account: a column on wide
+   screens, a left sheet below 1100 px. The sheet is portalled out of .shell,
+   so the tree rules name it too. */
+.shell .plan {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 246px;
+  background: var(--wash);
+  border-right: 1px solid var(--border);
+}
+.projectSheet.projectSheet {
+  gap: 0;
+  width: min(310px, 90vw);
+  max-width: none;
+  background: var(--background);
+}
+.projectSheet .drawerTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+}
+.projectSheet .drawerTitle h2 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.shell .plan, .projectSheet) .tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--wash);
+}
+:is(.shell, .projectSheet) .sidebarFooter {
+  flex: none;
+  padding: 8px 12px;
+  background: var(--wash);
+  border-top: 1px solid var(--border);
+}
+:is(.shell, .projectSheet) .tree {
+  font-size: 14px;
+  line-height: 1.5;
+}
+:is(.shell, .projectSheet) .tree svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8px;
+}
+:is(.shell, .projectSheet) .tree section {
+  padding: 19px 12px;
+}
+:is(.shell, .projectSheet) .tree h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+:is(.shell, .projectSheet) .tree small {
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 400;
+}
+:is(.shell, .projectSheet) .tree button,
+:is(.shell, .projectSheet) .tree p.step {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: auto;
+  min-height: 35px;
+  padding: 6px;
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  white-space: normal;
+}
+:is(.shell, .projectSheet) .tree button > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.shell, .projectSheet) .tree :is(.stage, .folder)[aria-expanded] {
+  background: none;
+}
+:is(.shell, .projectSheet) .tree :is(.stage, .folder):hover {
+  background: var(--muted);
+}
+:is(.shell, .projectSheet) .tree .chev {
+  margin-left: auto;
+  color: var(--quiet);
+  transition: transform 0.15s;
+}
+:is(.shell, .projectSheet) .tree .folder .chev {
+  margin-left: 0;
+}
+:is(.shell, .projectSheet) .tree [data-state="open"] > .chev,
+:is(.shell, .projectSheet) .tree [data-state="open"] > button > .chev,
+:is(.shell, .projectSheet) .tree button[data-state="open"] > .chev {
+  transform: rotate(90deg);
+}
+:is(.shell, .projectSheet) .tree .branch {
+  margin: 2px 0 5px 13px;
+  padding-left: 9px;
+  border-left: 1px solid var(--border);
+}
+:is(.shell, .projectSheet) .tree .branch button {
+  min-height: 34px;
+  padding-block: 7px;
+  line-height: 1.3;
+}
+:is(.shell, .projectSheet) .tree .sub button {
+  min-height: 32px;
+  padding-block: 6px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+:is(.shell, .projectSheet) .tree .sub svg {
+  width: 12px;
+  height: 12px;
+}
+:is(.shell, .projectSheet) .tree .reason {
+  padding: 4px 6px 6px;
+  color: var(--flag);
+  font-size: 12px;
+  line-height: 1.4;
+}
+:is(.shell, .projectSheet) .tree .branch button[aria-current="true"] {
+  color: var(--active);
+  font-weight: 550;
+  background: var(--sky);
+}
+:is(.shell, .projectSheet) .tree .dot {
+  display: inline-flex;
+  flex: none;
+}
+:is(.shell, .projectSheet) .tree .dot.done {
+  color: var(--success);
+}
+:is(.shell, .projectSheet) .tree .dot.done svg {
+  fill: var(--success);
+}
+:is(.shell, .projectSheet) .tree .dot.done svg path {
+  stroke: var(--background);
+  stroke-width: 2.3px;
+}
+:is(.shell, .projectSheet) .tree .dot.current {
+  color: var(--active);
+}
+:is(.shell, .projectSheet) .tree .dot.pending {
+  color: color-mix(in srgb, var(--foreground) 32%, var(--background));
+}
+:is(.shell, .projectSheet) .tree .dot.review {
+  color: var(--flag);
+}
+:is(.shell, .projectSheet) .tree .step.done > .stage,
+:is(.shell, .projectSheet) .tree p.step.done {
+  color: var(--success);
+}
+:is(.shell, .projectSheet) .tree .step.current > .stage,
+:is(.shell, .projectSheet) .tree p.step.current {
+  color: var(--active);
+  font-weight: 570;
+}
+:is(.shell, .projectSheet) .tree .step.pending > .stage,
+:is(.shell, .projectSheet) .tree p.step.pending {
+  color: var(--quiet);
+}
+:is(.shell, .projectSheet) .tree .step.review > .stage,
+:is(.shell, .projectSheet) .tree p.step.review {
+  color: var(--flag);
+}
+:is(.shell, .projectSheet) .tree .opportunityStage[aria-pressed="true"] {
+  font-weight: 550;
+  background: var(--secondary);
+}
+:is(.shell, .projectSheet) .tree .opportunityStage > svg:last-child {
+  margin-right: 6px;
+  margin-left: auto;
+  color: var(--quiet);
+}
+:is(.shell, .projectSheet) .tree .historyItem {
+  margin-top: 8px;
+  font-weight: 530;
+}
+:is(.shell, .projectSheet) .tree .historyItem small {
+  margin-right: 5px;
+  margin-left: auto;
+}
+:is(.shell, .projectSheet) .tree .historyItem[aria-pressed="true"] {
+  color: var(--active);
+}
+
+/* A document without an editor. */
+.shell .reader .title {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 28px;
+}
+.shell .reader .title h1 {
+  font:
+    600 clamp(30px, 2.7vw, 42px) / 1.13 Georgia,
+    serif;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+}
+.shell .reader .title span {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.shell .reader > [data-slot="separator"] + * {
+  margin-top: 24px;
+}
+.shell .reader.original .title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 12px;
+}
+.shell .reader.original .title h1 {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+.shell .reader .body section {
+  margin-top: 24px;
+  scroll-margin-top: 24px;
+}
+.shell .reader .body h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.3;
+}
+.shell .reader .body p {
+  font:
+    18px / 1.66 Georgia,
+    serif;
+  letter-spacing: 0.002em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.shell .reader .cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 13px;
+}
+
+/* Home: "Mis licitaciones". */
+.shell.home {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--foreground);
+  background: var(--background);
+}
+.shell.home main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.shell.home .top {
+  padding-inline: 22px;
+}
+.shell .brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.shell.home .top .brand b {
+  font-size: 17px;
+}
+.shell .listing {
+  width: min(100%, 1030px);
+  margin: auto;
+  padding: clamp(38px, 7vw, 96px) 38px;
+}
+.shell .listing h1 {
+  font:
+    600 clamp(32px, 3.5vw, 44px) / 1.16 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+}
+.shell .listing section {
+  margin-top: 48px;
+}
+.shell .listTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 32px 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.shell .listTitle h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.shell .listTitle span {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.shell .listing a.tender {
+  display: grid;
+  grid-template-columns: 1fr 142px 145px 17px;
+  align-items: center;
+  justify-content: stretch;
+  gap: 15px;
+  width: 100%;
+  height: auto;
+  padding: 22px 0;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.shell .tender .projectName {
+  display: grid;
+  gap: 5px;
+}
+.shell .tender .projectName b {
+  font-size: 16px;
+  letter-spacing: -0.012em;
+  line-height: 1.35;
+}
+.shell .tender .projectName span,
+.shell .tender .date {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.shell .tender .date {
+  text-align: right;
+}
+.shell .tender > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--quiet);
+}
+.shell .phaseLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.shell .phaseLabel svg {
+  width: 14px;
+  height: 14px;
+}
+.shell .phaseLabel:is(.preparing, .reviewing) {
+  color: var(--active);
+}
+.shell .phaseLabel:is(.published, .sent) {
+  color: var(--success);
+}
+
+/* No document open: the conversation takes the width, centred. */
+.shell[data-chat-only="true"] .chat {
+  flex: 1;
+  width: auto;
+  border-left: 0;
+}
+.shell[data-chat-only="true"] .chat footer {
+  width: min(100%, 770px);
+  margin-inline: auto;
+}
+.shell[data-chat-only="true"] .log [data-slot="message-scroller-content"] {
+  padding-inline: max(20px, 50% - 365px);
+}
+.shell[data-chat-only="true"]
+  .log
+  [data-slot="bubble"]:not([data-variant="ghost"]) {
+  max-width: min(95%, 560px);
+}
+
+@media (max-width: 1200px) {
+  .shell .page {
+    padding-inline: 30px;
+  }
+  .shell .plan {
+    width: 231px;
+  }
+}
+@media (max-width: 1099px) {
+  .shell .plan {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .shell .listing {
+    padding: 45px 25px;
+  }
+  .shell .listing a.tender {
+    grid-template-columns: 1fr 135px 17px;
+    gap: 4px 10px;
+  }
+  .shell .tender .projectName {
+    grid-row: span 2;
+  }
+  .shell .tender .phaseLabel {
+    justify-content: flex-end;
+  }
+  .shell .tender .date {
+    grid-column: 2;
+  }
+  .shell .tender > svg {
+    grid-area: 1 / 3 / 3;
+  }
+  .shell .listTitle span {
+    display: none;
+  }
+}
+@media (max-width: 920px) {
+  .shell .chat {
+    min-width: 301px;
+  }
+  .shell .log [data-slot="message-scroller-content"] {
+    padding: 19px 14px;
+  }
+  .shell .chat footer {
+    padding: 10px;
+  }
+  .shell .top b {
+    max-width: 200px;
+  }
+  .shell .page {
+    padding: 26px 21px 35px;
+  }
+  .shell .reader .title h1 {
+    font-size: 29px;
+  }
+  .shell .reader .title {
+    margin-bottom: 20px;
+  }
+  .shell .reader .body p {
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  .shell .reader .body section {
+    margin-top: 18px;
+  }
+  .shell .log [data-slot="bubble-content"] {
+    font-size: 14px;
+  }
+}
+@media (max-width: 699px) {
+  .shell button,
+  .shell a[data-slot="button"],
+  .projectSheet button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Outranks the denser rows of the branches. */
+  .projectSheet .tree :is(button, .branch button, p.step) {
+    min-height: 44px;
+  }
+  .shell .top > div:first-child:has(.short) {
+    gap: 0;
+    max-width: none;
+  }
+  /* The title stays a heading for assistive technology. */
+  .shell .top .short {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .shell .reader .title h1 {
+    font-size: 28px;
+  }
+  .shell.home .top {
+    padding-inline: 13px;
+  }
+  .shell .listing {
+    padding: 32px 19px;
+  }
+  .shell .listing section {
+    margin-top: 33px;
+  }
+  .shell .listing a.tender {
+    grid-template-columns: 1fr auto 16px;
+    gap: 10px 6px;
+    padding: 16px 0;
+  }
+  .shell .tender .projectName {
+    grid-area: 1 / 1 / auto / 3;
+  }
+  .shell .tender .phaseLabel {
+    justify-content: flex-start;
+    font-size: 12px;
+  }
+  .shell .tender .date {
+    grid-column: auto;
+    font-size: 12px;
+  }
+  .shell .tender .projectName b {
+    font-size: 15px;
+  }
+  .shell .tender .projectName span {
+    font-size: 12px;
+  }
+  .shell .reader .body h2 {
+    font-size: 15px;
+  }
+  .shell input:not([type="checkbox"], [type="radio"], [type="file"]),
+  .shell select {
+    min-height: 44px;
+  }
+  .shell .top {
+    height: 55px;
+    padding: 0 5px;
+  }
+  .shell .top > div {
+    gap: 0;
+  }
+  .shell .top > div:first-child {
+    padding-left: 8px;
+  }
+  .shell .expand {
+    display: none;
+  }
+  .shell .chat {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+  }
+  /* Before hydration a phone shows the document alone, as it will after. */
+  .shell[data-split="true"] .chat {
+    display: none;
+  }
+  .shell .strip {
+    height: 53px;
+    padding: 0 7px;
+  }
+  .shell .chat footer {
+    padding: 9px 11px 14px;
+  }
+  .shell .chat [data-slot="input-group"] textarea {
+    font-size: 16px;
+  }
+  .shell .log [data-slot="message-scroller-content"] {
+    padding: 20px 16px;
+  }
+  .shell .log [data-slot="bubble-content"] {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell *,
+  .shell *::before,
+  .shell *::after,
+  .projectSheet * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

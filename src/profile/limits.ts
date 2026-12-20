@@ -15,8 +15,15 @@ const limits = z
     maxOutputTokens: positive.default(4096),
   })
   .readonly();
+const subagentLimits = z
+  .strictObject({
+    maxModelCalls: positive.default(6),
+    maxToolCalls: positive.default(10),
+  })
+  .readonly();
 
 export type AgentLimits = z.output<typeof limits>;
+export type SubagentLimits = z.output<typeof subagentLimits>;
 export type ComposerLimits = Pick<
   AgentLimits,
   "maxFiles" | "maxFileMiB" | "maxMessageChars"
@@ -24,4 +31,9 @@ export type ComposerLimits = Pick<
 
 export function defineLimits(overrides: z.input<typeof limits> = {}) {
   return limits.parse(overrides);
+}
+export function defineSubagentLimits(
+  overrides: z.input<typeof subagentLimits> = {},
+) {
+  return subagentLimits.parse(overrides);
 }

@@ -1,0 +1,524 @@
+.landing-player {
+  --paper: #0839ad;
+  --skyline: #db9f48;
+  --site: #ffedb5;
+  --ink: #101d39;
+  --sun: #ffda55;
+  --grid: rgb(175 212 255 / 12%);
+  --white: #fff;
+  --ground: 14%;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(175deg, #fff8d9, var(--site) 72%);
+  color: var(--white);
+  font-family: Arial, Helvetica, sans-serif;
+}
+.landing-plan {
+  position: absolute;
+  inset: 0;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+    linear-gradient(145deg, #104bc5, transparent 60%);
+  background-size:
+    clamp(20px, 2vw, 35px) clamp(20px, 2vw, 35px),
+    clamp(20px, 2vw, 35px) clamp(20px, 2vw, 35px),
+    cover;
+  clip-path: polygon(
+    0 0,
+    54% 0,
+    54% 6%,
+    52% 6%,
+    52% 12%,
+    51% 12%,
+    51% 22%,
+    49% 22%,
+    49% 29%,
+    50% 29%,
+    50% 34%,
+    51% 34%,
+    51% 42%,
+    49% 42%,
+    49% 46%,
+    48% 46%,
+    48% 55%,
+    49% 55%,
+    49% 62%,
+    51% 62%,
+    51% 77%,
+    50% 77%,
+    50% 86%,
+    49% 86%,
+    49% 91%,
+    48% 91%,
+    48% 96%,
+    47% 96%,
+    47% 100%,
+    0 100%
+  );
+}
+.landing-sky {
+  position: absolute;
+  right: 0;
+  bottom: var(--ground);
+  height: calc(100% - var(--ground));
+  width: 48%;
+  color: var(--skyline);
+}
+.landing-stage {
+  position: relative;
+  max-width: 1600px;
+  margin: auto;
+  height: max(570px, 100svh);
+}
+.landing-copy,
+.landing-signin {
+  --copy-top: calc(56px + 3svh);
+  --copy-size: min(3.45vw, 4.5svh);
+  --copy-lines: 4;
+  --line-height: 1.04;
+}
+.landing-copy {
+  position: absolute;
+  left: 5%;
+  top: var(--copy-top);
+  width: 41%;
+  text-wrap: balance;
+  font-size: var(--copy-size);
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: var(--line-height);
+}
+@media (min-width: 1000px) {
+  /* Stay left of the centered sign-in card: 12rem is half its width. */
+  .landing-copy {
+    top: calc(56px + 5%);
+    width: calc(45% - 13.5rem);
+    font-size: clamp(32px, min(3.2vw, 5.4svh), 60px);
+  }
+}
+.landing-copy > * {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.landing-copy strong {
+  color: var(--sun);
+  font-weight: inherit;
+}
+.landing-copy span {
+  display: inline-block;
+}
+@keyframes landing-word {
+  from {
+    opacity: 0;
+    transform: translateY(0.2em);
+    clip-path: inset(0 100% -12% 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 -6% -12% 0);
+  }
+}
+@keyframes landing-intro {
+  from,
+  38% {
+    opacity: 1;
+  }
+  40%,
+  to {
+    opacity: 0;
+  }
+}
+.landing-blueprint,
+.landing-cast,
+.landing-site {
+  position: absolute;
+  bottom: var(--ground);
+}
+.landing-blueprint {
+  left: 4%;
+  width: min(29%, 37svh);
+  transform: translateY(6.25%);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.landing-drawing {
+  stroke-dasharray: 1;
+}
+.landing-leader {
+  stroke-dasharray: 5 4;
+}
+.landing-blueprint text {
+  font: 18px monospace;
+  fill: currentColor;
+  stroke: none;
+}
+.landing-reached {
+  color: var(--sun);
+  fill: currentColor;
+}
+.landing-cast {
+  width: min(33%, 53svh);
+  left: 50%;
+  transform: translate(-50%, 8%);
+  overflow: visible;
+}
+.landing-site {
+  right: 3%;
+  width: min(31%, 61svh);
+  overflow: visible;
+}
+.landing-signin {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+.landing-signin > * {
+  pointer-events: auto;
+  max-height: 100%;
+}
+@media (width < 1000px) {
+  .landing-cast {
+    width: min(33%, 44svh);
+  }
+  .landing-signin {
+    --headline: calc(
+      var(--copy-top) + var(--copy-lines) * var(--line-height) *
+        var(--copy-size) + 0.5rem
+    );
+    padding-block: 0;
+    grid-template-rows:
+      minmax(var(--headline), 1fr)
+      minmax(0, max-content)
+      minmax(max(13svh, 4.75rem), 1fr);
+  }
+  .landing-signin > * {
+    grid-row: 2;
+  }
+}
+@media (width < 1000px) and (height < 800px) {
+  .landing-signin > * {
+    padding-block: 0.75rem;
+  }
+  .landing-signin [data-slot="field-group"] {
+    gap: 0.5rem;
+  }
+  .landing-signin h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+@media (min-width: 1000px) {
+  /* The card centers between the header and the characters' faces, which
+     sit 4/32 of the cast below its top once they jump for the cut. */
+  .landing-signin {
+    --cast-width: min(calc(min(100vw, 1600px) * 0.33), 53svh);
+    --cast-height: calc(var(--cast-width) * 32 / 56);
+    --faces: calc(86svh - var(--cast-height) * 0.795);
+    inset: 56px 0 calc(100svh - var(--faces));
+  }
+}
+.landing-labels {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--ground);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  text-align: center;
+  font-size: clamp(22px, 2.45vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  border-top: 2px solid rgb(255 255 255 / 42%);
+}
+.landing-labels span:last-child {
+  color: var(--ink);
+}
+.landing-control {
+  position: absolute;
+  bottom: 7%;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  height: 44px;
+  width: 44px;
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.landing-player[data-playback="ended"] .landing-control {
+  width: 56px;
+  height: 56px;
+  background: var(--sun);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow:
+    0 4px 0 var(--ink),
+    0 0 0 3px var(--white);
+}
+.landing-player[data-playback="ended"] .landing-control:hover {
+  background: var(--white);
+}
+.landing-player[data-playback="ended"] .landing-control svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.6;
+}
+.landing-control:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 5px;
+}
+.landing-clock {
+  position: absolute;
+  pointer-events: none;
+  animation-name: landing-clock;
+}
+.landing-player[data-playback="paused"] .landing-reel * {
+  animation-play-state: paused !important;
+}
+@media (max-width: 760px) {
+  .landing-stage {
+    height: max(560px, 100svh);
+    max-height: 960px;
+  }
+  .landing-plan {
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% 35%,
+      90% 35%,
+      90% 37%,
+      77% 37%,
+      77% 39%,
+      65% 39%,
+      65% 41%,
+      54% 41%,
+      54% 45%,
+      51% 45%,
+      51% 51%,
+      48% 51%,
+      48% 62%,
+      51% 62%,
+      51% 76%,
+      49% 76%,
+      49% 86%,
+      50% 86%,
+      50% 100%,
+      0 100%
+    );
+  }
+  .landing-copy,
+  .landing-signin {
+    --copy-size: min(7.5vw, 4.5svh, 44px);
+  }
+  .landing-copy {
+    width: 88%;
+    left: 6%;
+  }
+
+  .landing-site {
+    width: min(42%, 24svh);
+    right: 2%;
+    bottom: 34%;
+  }
+  .landing-blueprint {
+    width: min(44%, 32svh);
+    left: 4%;
+    bottom: 34%;
+  }
+  .landing-cast {
+    width: min(53%, 27svh);
+    bottom: 14%;
+  }
+  .landing-sky {
+    height: 44%;
+    bottom: 14%;
+  }
+  .landing-labels {
+    font-size: clamp(16px, 4.6vw, 24px);
+  }
+  .landing-labels span:first-child {
+    padding-right: 32px;
+  }
+  .landing-labels span:last-child {
+    padding-left: 32px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-reel * {
+    animation: none !important;
+  }
+  .landing-control {
+    display: none;
+  }
+}
+@keyframes landing-clock {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes landing-shown {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes landing-hidden {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes landing-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes landing-blink-in {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes landing-arrive-left {
+  from {
+    transform: translateX(-110px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes landing-arrive-right {
+  from {
+    transform: translateX(110px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes landing-hop {
+  50% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes landing-shake {
+  50% {
+    transform: translateY(1px);
+  }
+}
+@keyframes landing-jump {
+  25% {
+    transform: translateY(-2px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+  75% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes landing-settle {
+  from {
+    transform: translateY(-3px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes landing-burst {
+  from {
+    transform: translateY(8px) scale(0.4);
+    transform-origin: 28px 12px;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    transform-origin: 28px 12px;
+  }
+}
+@keyframes landing-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes landing-depart {
+  to {
+    transform: translateX(110px);
+  }
+}
+@keyframes landing-hook {
+  0%,
+  20%,
+  40%,
+  60%,
+  80%,
+  100% {
+    transform: translateY(0);
+  }
+  10% {
+    transform: translateY(35px);
+  }
+  30% {
+    transform: translateY(29px);
+  }
+  50% {
+    transform: translateY(23px);
+  }
+  70% {
+    transform: translateY(17px);
+  }
+  90% {
+    transform: translateY(11px);
+  }
+}
+@keyframes landing-load {
+  0%,
+  20%,
+  40%,
+  60%,
+  80% {
+    opacity: 1;
+  }
+  10%,
+  30%,
+  50%,
+  70%,
+  90%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes landing-lift {
+  0% {
+    transform: translate(-2px, 18px);
+  }
+  50% {
+    transform: translate(3px, 6px);
+  }
+  100% {
+    transform: translate(-10px, -1px);
+  }
+}

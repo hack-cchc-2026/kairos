@@ -1,20 +1,47 @@
-import { profile } from "../src/profile/index";
+import { profiles } from "../src/profile/index";
 import { expect, test } from "@playwright/test";
+import { signUp } from "./sign-up";
+import { newChat, openAccount } from "./workspace";
+import { storedText, openBorrador, replaceText } from "./document-editor";
+test("a supplier account works with Bob", async ({ page }) => {
+  await signUp(page, "Proveedor");
+  await newChat(page);
+  await expect(page.getByRole("heading", { name: "Bob" })).toBeVisible();
+  await page.getByLabel("Mensaje").fill("Hola");
+  const reply = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/turns") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await (await reply).finished();
+  // Without a chosen tender, Bob evaluates none.
+  await expect(
+    page.getByText(
+      "Modo de prueba · Elige una licitación en «Licitaciones publicadas»",
+    ),
+  ).toBeVisible();
+});
 test("sign up, attach a file, review its source and edit a draft", async ({
   page,
   context,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/chat");
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
-  await page.getByLabel("Nombre").fill("Test");
-  await page
-    .getByLabel("Correo electrónico")
-    .fill(crypto.randomUUID() + "@example.com");
-  await page.getByLabel("Contraseña").fill(crypto.randomUUID());
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
-  await page.getByRole("button", { name: "Conversaciones" }).click();
+  await signUp(page, "Comprador");
+  await newChat(page);
+  await expect(page.getByRole("heading", { name: "KAI" })).toBeVisible();
+  const header = page.getByRole("banner");
+  await expect(
+    header.getByRole("button", { name: "Hablar con KAI" }),
+  ).toBeVisible();
+  await expect(
+    header.getByRole("button", { name: /Hablar con Bob/ }),
+  ).toHaveCount(0);
+  await openAccount(page);
+  await expect(
+    page.getByRole("link", { name: "Ofertas recibidas" }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Memoria", exact: true })
     .click({ timeout: 3500 });
@@ -25,7 +52,8 @@ test("sign up, attach a file, review its source and edit a draft", async ({
   await page.getByRole("button", { name: "Guardar memoria" }).click();
   await expect(enabled).toBeHidden();
   await page.reload();
-  await page.getByRole("button", { name: "Conversaciones" }).click();
+  await expect(page.getByLabel("Mensaje")).toBeEnabled();
+  await openAccount(page);
   await page.getByRole("button", { name: "Memoria", exact: true }).click();
   await expect(enabled).toBeChecked();
   await expect(page.getByLabel("Preferencias")).toHaveValue(
@@ -35,7 +63,7 @@ test("sign up, attach a file, review its source and edit a draft", async ({
   await page.getByRole("button", { name: "Guardar memoria" }).click();
   await expect(enabled).toBeHidden();
   await page.keyboard.press("Escape");
-  const { maxMessageChars, maxFiles, maxFileMiB } = profile.limits;
+  const { maxMessageChars, maxFiles, maxFileMiB } = profiles.kai.limits;
   await expect(page.getByLabel("Mensaje")).toHaveAttribute(
     "maxlength",
     String(maxMessageChars),
@@ -53,16 +81,18 @@ test("sign up, attach a file, review its source and edit a draft", async ({
   await page.getByRole("button", { name: /nota.txt · pág/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Sala Norte");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Borrador" }).click();
-  const text = page.getByLabel("Contenido");
-  await expect(text).toHaveValue("Sala Norte");
-  await text.fill("Sala Sur");
-  await page.getByRole("button", { name: "Guardar" }).click();
-  await expect(page.getByRole("tab", { name: "Conversación" })).toBeEnabled();
+  await openBorrador(page);
+  expect(await storedText(page)).toBe("Sala Norte");
+  await replaceText(page, "Sala Sur");
+  await expect.poll(() => storedText(page)).toBe("Sala Sur");
+  await expect(page.getByLabel("Mensaje")).toBeEnabled();
   await page.reload();
-  await page.getByRole("tab", { name: "Borrador" }).click();
-  await expect(text).toHaveValue("Sala Sur");
+  await openBorrador(page);
+  expect(await storedText(page)).toBe("Sala Sur");
+  await openAccount(page);
   await page.getByRole("button", { name: "Nuevo chat" }).click();
+  // The old conversation's composer stays on screen until the new one opens.
+  await expect(page).toHaveURL(/[?&]new=/);
   await expect(page.getByLabel("Mensaje")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Borrador" })).toHaveCount(0);
   const report = await context.newPage();
@@ -80,9 +110,10 @@ test("sign up, attach a file, review its source and edit a draft", async ({
   await expect(
     page.getByRole("button", { name: /taller.pdf · pág/ }),
   ).toBeVisible({ timeout: 12000 });
+  await openAccount(page);
   await page.getByRole("button", { name: "Salir" }).click();
   await expect(
-    page.getByRole("link", { name: "Iniciar sesión" }),
+    page.getByRole("form", { name: "Iniciar sesión" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });

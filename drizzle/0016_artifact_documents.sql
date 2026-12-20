@@ -1,0 +1,3 @@
+ALTER TABLE "artifacts" ADD COLUMN "schema_version" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "artifacts" ADD COLUMN "document" jsonb;--> statement-breakpoint
+ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_document_format" CHECK (("artifacts"."schema_version" = 1 and "artifacts"."document" is null) or ("artifacts"."schema_version" = 2 and "artifacts"."document" is not null));
