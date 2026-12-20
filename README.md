@@ -8,7 +8,38 @@ Una municipalidad necesita volver a licitar la limpieza de sus quebradas. ¿Qué
 
 [Ver el caso de Las Condes](#el-caso-de-las-condes) · [Probar sin instalar](#probar-sin-instalar) · [Ejecutar la demo](#ejecutar-la-demo) · [Explorar el código](#arquitectura) · [Ver fuentes](#evidencia-del-problema)
 
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="public/agents/kai-white.png">
+        <img src="public/agents/kai.png" height="76" alt="KAI">
+      </picture>
+      <br><strong>KAI · Comprador</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="public/agents/bob.png" height="76" alt="Bob con casco de construcción">
+      <br><strong>Bob · Proveedor</strong>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">El equipo de Abastecimiento recupera antecedentes, prepara Bases y Anexos, contrasta presupuestos y resuelve observaciones con las áreas técnica, legal y financiera.</td>
+    <td valign="top">El equipo de propuestas contrasta la Licitación con su experiencia y maquinaria, calcula insumos por Partida y revisa los riesgos antes de comprometer un precio.</td>
+  </tr>
+</table>
+
 **Estado del proyecto** · El prototipo permite completar el proceso hasta que el Comprador recibe la Oferta. La publicación y el envío ocurren dentro de la plataforma. La conexión con Mercado Público y la evaluación de ofertas recibidas son parte de la [siguiente etapa](#siguiente-etapa).
+
+<table>
+  <tr>
+    <td width="78%"><a href="docs/img/inicio-escritorio.png"><img src="docs/img/inicio-escritorio.png" width="100%" alt="Inicio de sesión en escritorio. Los personajes del municipio y la constructora se dan la mano frente a un plano y una grúa."></a></td>
+    <td width="22%"><a href="docs/img/inicio-movil.png"><img src="docs/img/inicio-movil.png" width="100%" alt="Inicio de sesión en celular con el formulario sobre la obra terminada."></a></td>
+  </tr>
+  <tr>
+    <td align="center">Inicio de sesión en escritorio</td>
+    <td align="center">En celular</td>
+  </tr>
+</table>
 
 ## El desafío
 
